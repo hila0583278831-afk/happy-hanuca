@@ -1,0 +1,16 @@
+# raw generation sources and backups
+src/
+.claude/
+# old asset versions not used by the game
+assets/bg.png
+assets/donut-1.png
+assets/donut-2.png
+assets/donuts-ref.png
+assets/kid-*.png
+assets/kids-*.png
+assets/s-*.png
+assets/menorah-top.png
+*.tmp.mp4
+
+# licensed font - kept local only
+assets/fonts/

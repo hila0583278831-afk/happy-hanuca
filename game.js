@@ -1,0 +1,615 @@
+/* HAPPY HANUCA — cinematic interactive jam-sea hero */
+(() => {
+'use strict';
+
+// ---------- world (background space 1672 x 945) ----------
+const W = 1672, H = 946;
+const HORIZON = 482;                 // far edge of the jam lake
+const DEPTH0 = 470;                  // where perspective scale starts
+const START = { x: 330, y: 770 };
+const ISLAND = { x: 1250, y: 506, rx: 285, ry: 30 };
+const WICKS = [                      // left → right, index 4 = shamash (measured on the plate)
+  { x: 1051, y: 116 }, { x: 1094, y: 109 }, { x: 1137, y: 102 }, { x: 1181, y: 95 },
+  { x: 1241, y: 38 },
+  { x: 1302, y: 82 }, { x: 1350, y: 75 }, { x: 1398, y: 68 }, { x: 1448, y: 60 },
+];
+const LIGHT_ORDER = [8, 7, 6, 5, 3, 2, 1, 0];   // first night = far right
+const SPOTS = [
+  { x: 1480, y: 512 }, { x: 1435, y: 520 }, { x: 1395, y: 526 }, { x: 1100, y: 526 },
+  { x: 1058, y: 520 }, { x: 1018, y: 512 }, { x: 1345, y: 530 }, { x: 1150, y: 530 },
+];
+const KID_H = 470;                   // kid height at depth 1 (world px)
+const DEBUG = /debug/.test(location.search);
+const depth = y => 0.12 + Math.max(0, y - DEPTH0) / (H - DEPTH0) * 0.88;
+// powdered-sugar shore on the left: below this line is snow, above is jam
+const SHORE = [[0, 540], [40, 560], [230, 700], [450, 800], [700, 880], [1000, 946], [1001, 99999]];
+function shoreY(x) {
+  for (let i = 1; i < SHORE.length; i++) if (x <= SHORE[i][0]) {
+    const [x0, y0] = SHORE[i - 1], [x1, y1] = SHORE[i]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+  }
+  return 99999;
+}
+
+// ---------- canvas ----------
+const cvs = document.getElementById('game');
+const ctx = cvs.getContext('2d');
+const sea = document.getElementById('sea');
+const cine = document.getElementById('cine');
+const hero = document.getElementById('hero');
+let cw = 0, ch = 0, dpr = 1, k = 1, ox = 0, oy = 0;
+const cam = { z: 1, x: 0, y: 0, tz: 1, tx: 0, ty: 0 };
+
+function resize() {
+  dpr = Math.min(1.5, window.devicePixelRatio || 1);
+  cw = cvs.clientWidth; ch = cvs.clientHeight;
+  cvs.width = Math.round(cw * dpr); cvs.height = Math.round(ch * dpr);
+  const cover = Math.max(cw / W, ch / H);
+  k = Math.min(cover, cw / 1300);
+  ox = (cw - W * k) * 0.62;
+  oy = (ch - H * k) * 0.5;
+}
+window.addEventListener('resize', resize);
+const X = x => ox + x * k, Y = y => oy + y * k;
+
+// ---------- assets ----------
+const loadImg = src => new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+const canAlphaWebm = (() => { const v = document.createElement('video'); return !!v.canPlayType && v.canPlayType('video/webm; codecs="vp9"') !== '' && !/^((?!chrome|android).)*safari/i.test(navigator.userAgent); })();
+
+function trim(img, sx = 0, sy = 0, sw = img.width, sh = img.height) {
+  const c = document.createElement('canvas'); c.width = sw; c.height = sh;
+  const g = c.getContext('2d'); g.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+  const d = g.getImageData(0, 0, sw, sh).data;
+  let x0 = sw, y0 = sh, x1 = 0, y1 = 0;
+  for (let y = 0; y < sh; y += 2) for (let x = 0; x < sw; x += 2)
+    if (d[(y * sw + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const o = document.createElement('canvas'); o.width = x1 - x0 + 2; o.height = y1 - y0 + 2;
+  o.getContext('2d').drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
+  return o;
+}
+function soften(c) { // donut dissolves into the jam
+  const g = c.getContext('2d'); g.globalCompositeOperation = 'destination-out';
+  const gr = g.createLinearGradient(0, c.height * 0.58, 0, c.height * 0.8);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,1)');
+  g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'source-atop';
+  const t = g.createLinearGradient(0, c.height * 0.5, 0, c.height * 0.76);
+  t.addColorStop(0, 'rgba(170,10,25,0)'); t.addColorStop(1, 'rgba(170,10,25,.75)');
+  g.fillStyle = t; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = 'rgba(255,150,180,.08)'; g.fillRect(0, 0, c.width, c.height);
+  return c;
+}
+
+let BG = null, MENORAH = null, DONUTS = [], STILLS = [], KV = [];
+
+// a kid = looping transparent video (real motion) + still fallback / portrait
+function makeKidVideo(i) {
+  const v = document.createElement('video');
+  v.src = `assets/v/surf${i + 1}.webm`; v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto';
+  const kid = { v, ready: false, box: null };
+  v.addEventListener('loadeddata', () => measure(kid));
+  v.load();
+  return kid;
+}
+function measure(kid) { // content box of the clip (alpha bbox of a frame)
+  const v = kid.v, s = 150, c = document.createElement('canvas'); c.width = s; c.height = s;
+  const g = c.getContext('2d'); g.drawImage(v, 0, 0, s, s);
+  const d = g.getImageData(0, 0, s, s).data; let x0 = s, y0 = s, x1 = 0, y1 = 0;
+  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) if (d[(y * s + x) * 4 + 3] > 60) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 <= x0) return;
+  const f = v.videoWidth / s;
+  kid.box = { x: Math.max(0, (x0 - 10) * f), y: Math.max(0, (y0 - 10) * f), w: Math.min(v.videoWidth, (x1 - x0 + 20) * f), h: Math.min(v.videoHeight, (y1 - y0 + 16) * f), cx: (x0 + x1) / 2 * f, by: y1 * f };
+  kid.ready = true;
+}
+
+async function loadAll() {
+  const [bg, men, da, db, ...ks] = await Promise.all([
+    "assets/bg.jpg", "assets/front.png", "assets/donut-a.png", "assets/donut-b.png",
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => "assets/k" + n + ".png")].map(loadImg));
+  BG = bg; MENORAH = men;
+  DONUTS = [trim(da), trim(db)].map(soften);
+  STILLS = ks.map(im => trim(im));
+  if (canAlphaWebm) KV = STILLS.map((_, i) => makeKidVideo(i));
+  try { await document.fonts.load('400 100px Anton'); } catch (e) {}
+}
+
+// ---------- state ----------
+const S = {
+  phase: 'intro', kid: 0, lit: [false, false, false, false, true, false, false, false, false],
+  player: null, donuts: [], parts: [], trail: [], fireworks: [], bokeh: [], arrived: [],
+  falls: 0, shake: 0, time: 0, glow: 0, startTime: 0, dance: false, danceT: 0, titleA: 1,
+};
+const input = { tx: null, ty: null, keys: {}, active: false };
+const newPlayer = () => ({ x: START.x, y: START.y, vx: 0, vy: 0, tilt: 0, flip: false, state: 'enter', t: 0, alpha: 0, sink: 0 });
+
+function spawnDonuts() {
+  const n = 5 + S.kid, mul = 1 + S.kid * 0.13; S.donuts = [];
+  for (let i = 0; i < n; i++) {
+    const y = 545 + (i + 0.5) / n * 370 + (Math.random() - 0.5) * 24;
+    let x = 0; for (let t = 0; t < 30; t++) { x = 120 + Math.random() * 1480; if (y < shoreY(x) - 50 && Math.hypot((x - START.x) / 330, (y - START.y) / 170) > 1) break; }
+    S.donuts.push({ x, y,
+      vx: (Math.random() < 0.5 ? -1 : 1) * (28 + Math.random() * 40) * mul,
+      img: DONUTS[i % 2], size: 175 + Math.random() * 60, ph: Math.random() * 6.28, rot: (Math.random() - 0.5) * 0.25 });
+  }
+}
+function initBokeh() {
+  S.bokeh = [];
+  for (let i = 0; i < 18; i++) S.bokeh.push({ x: Math.random() * W, y: Math.random() * H * 0.9, r: 2 + Math.random() * 7,
+    v: 6 + Math.random() * 14, ph: Math.random() * 6.28, c: '255,255,255', a: .2 + Math.random() * .4 });
+}
+
+// ---------- roster ----------
+const roster = document.getElementById('roster');
+function buildRoster() {
+  roster.innerHTML = '';
+  STILLS.forEach(img => {
+    const li = document.createElement('li'), c = document.createElement('canvas'); c.width = c.height = 120;
+    const g = c.getContext('2d'), hx = headCenter(img), fw = img.width * 0.42;
+    g.drawImage(img, hx - fw / 2, 0, fw, fw, 0, 0, 120, 120);
+    li.appendChild(c); roster.appendChild(li);
+  });
+  updateRoster();
+}
+function headCenter(img) {
+  const g = img.getContext('2d'), h = Math.max(4, Math.round(img.height * 0.12));
+  const d = g.getImageData(0, 0, img.width, h).data; let s = 0, n = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < img.width; x++) if (d[(y * img.width + x) * 4 + 3] > 60) { s += x; n++; }
+  return n ? s / n : img.width / 2;
+}
+function updateRoster() {
+  [...roster.children].forEach((li, i) => {
+    li.classList.toggle('active', i === S.kid && S.phase !== 'finale');
+    li.classList.toggle('done', i < S.kid || S.phase === 'finale');
+  });
+  document.getElementById('litNum').textContent = S.lit.filter(Boolean).length - 1;
+}
+
+// ---------- UI ----------
+const toastEl = document.getElementById('toast'); let toastT;
+function toast(msg, gold) {
+  toastEl.textContent = msg; toastEl.className = 'toast show' + (gold ? ' gold' : '');
+  clearTimeout(toastT); toastT = setTimeout(() => toastEl.className = 'toast' + (gold ? ' gold' : ''), 1300);
+}
+const HIT_MSGS = ['אופס! סופגנייה!', 'פלאש בריבה!', 'נדבקת! חוזרים לחוף', 'כמעט! עוד פעם'];
+const LIT_MSGS = ['נר ראשון!', 'נר שני!', 'נר שלישי!', 'נר רביעי!', 'נר חמישי!', 'נר שישי!', 'נר שביעי!', 'נר שמיני!'];
+
+function startGame() {
+  document.getElementById('intro').classList.add('hidden');
+  document.getElementById('finale').classList.add('hidden');
+  hero.classList.add('playing');
+  Object.assign(S, { phase: 'play', kid: 0, falls: 0, arrived: [], dance: false, danceT: 0, glow: 0, fireworks: [],
+    lit: [false, false, false, false, true, false, false, false, false] });
+  S.player = newPlayer(); S.startTime = performance.now();
+  spawnDonuts(); updateRoster(); playKid(0);
+  sea.play().catch(() => {});
+}
+document.getElementById('startBtn').onclick = startGame;
+document.getElementById('againBtn').onclick = startGame;
+function playKid(i) { KV.forEach((kv, n) => { if (n === i) kv.v.play().catch(() => {}); else kv.v.pause(); }); }
+
+// ---------- input (screen → world, through the camera) ----------
+function toWorld(cx, cy) {
+  const r = cvs.getBoundingClientRect();
+  let sx = cx - r.left, sy = cy - r.top;
+  sx = (sx - cw / 2) / cam.z + cw / 2 + cam.x; sy = (sy - ch / 2) / cam.z + ch / 2 + cam.y;
+  return { x: (sx - ox) / k, y: (sy - oy) / k };
+}
+cvs.addEventListener('pointermove', e => { const p = toWorld(e.clientX, e.clientY); input.tx = p.x; input.ty = p.y; input.active = true; });
+cvs.addEventListener('pointerdown', e => { const p = toWorld(e.clientX, e.clientY); input.tx = p.x; input.ty = p.y; input.active = true; });
+cvs.addEventListener('pointerleave', () => { input.active = false; });
+window.addEventListener('keydown', e => {
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd'].includes(e.key)) { input.keys[e.key] = true; input.active = false; e.preventDefault(); }
+  if (e.key === 'Enter' && S.phase === 'intro') startGame();
+});
+window.addEventListener('keyup', e => { input.keys[e.key] = false; });
+
+// ---------- particles ----------
+function splash(x, y, s, n = 40, power = 1) {
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI * (0.1 + Math.random() * 0.8), v = (120 + Math.random() * 260) * power;
+    S.parts.push({ x, y, z: 0, vx: Math.cos(a) * v * (Math.random() < .5 ? -1 : 1), vz: -Math.sin(a) * v * 1.4, vy: (Math.random() - .5) * 60,
+      life: 0, max: 0.8 + Math.random() * 0.7, r: (3 + Math.random() * 7) * s, jam: Math.random() < 0.7 });
+  }
+}
+function burst(x, y, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.28, v = 40 + Math.random() * 160;
+    S.fireworks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, life: 0, max: 0.6 + Math.random() * 0.6, c: Math.random() < .5 ? '#fff3c0' : '#ffb23a', g: 120 });
+  }
+}
+function launchFirework() {
+  const x = 150 + Math.random() * 700, y = 60 + Math.random() * 200;
+  const c = ['#ffd36b', '#ffb3d1', '#ffffff', '#c7b8ff', '#ffe7a8'][Math.floor(Math.random() * 5)];
+  for (let i = 0; i < 70; i++) { const a = (i / 70) * 6.28, v = 120 + Math.random() * 120;
+    S.fireworks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: 1.2 + Math.random() * 0.6, c, g: 60 }); }
+}
+
+// ---------- update ----------
+function update(dt) {
+  S.time += dt;
+  if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 2.2);
+
+  for (const d of S.donuts) {
+    d.x += d.vx * dt * depth(d.y);
+    if (d.x < 40) { d.x = 40; d.vx *= -1; }
+    if (d.x > W - 40) { d.x = W - 40; d.vx *= -1; }
+    const ix = (d.x - ISLAND.x) / (ISLAND.rx + 80), iy = (d.y - ISLAND.y) / (ISLAND.ry + 40);
+    if (ix * ix + iy * iy < 1) { d.vx *= -1; d.x += d.vx * dt * 2; }
+    const sx = (d.x - START.x) / 330, sy = (d.y - START.y) / 170;
+    if (sx * sx + sy * sy < 1) { d.vx = Math.abs(d.vx); d.x += 60 * dt; }
+    if (d.y > shoreY(d.x) - 50) { d.vx = Math.abs(d.vx); d.x += 80 * dt; }   // stay in the jam
+  }
+
+  const p = S.player;
+  if (p && S.phase === 'play') {
+    p.t += dt;
+    if (p.state === 'enter') { p.alpha = Math.min(1, p.t / 0.5); if (p.t > 0.5) p.state = 'ride'; }
+    if (p.state === 'ride') {
+      const s = depth(p.y); let ax = 0, ay = 0;
+      const kx = (input.keys.ArrowRight || input.keys.d ? 1 : 0) - (input.keys.ArrowLeft || input.keys.a ? 1 : 0);
+      const ky = (input.keys.ArrowDown || input.keys.s ? 1 : 0) - (input.keys.ArrowUp || input.keys.w ? 1 : 0);
+      const maxV = 500 * (0.35 + s * 0.65);
+      if (kx || ky) { const l = Math.hypot(kx, ky); ax = kx / l * maxV * 5.5; ay = ky / l * maxV * 4.2; }
+      else if (input.active && input.tx != null) {
+        const dx = input.tx - p.x, dy = input.ty - p.y, l = Math.hypot(dx, dy);
+        if (l > 8) { const f = Math.min(1, l / 160); ax = dx / l * maxV * 5.5 * f; ay = dy / l * maxV * 4.2 * f; }
+      }
+      p.vx += ax * dt; p.vy += ay * dt;
+      const drag = Math.pow(0.05, dt); p.vx *= drag; p.vy *= drag;
+      const sp = Math.hypot(p.vx, p.vy); if (sp > maxV) { p.vx *= maxV / sp; p.vy *= maxV / sp; }
+      p.x = Math.max(60, Math.min(W - 60, p.x + p.vx * dt));
+      p.y = Math.max(HORIZON + 22, Math.min(Math.min(H - 30, shoreY(p.x) + 40), p.y + p.vy * dt));
+      p.tilt += ((p.vx / maxV) * 0.18 - p.tilt) * Math.min(1, dt * 6);
+      if (Math.abs(p.vx) > 25) p.flip = p.vx < 0;
+      if (sp > 40 && Math.random() < dt * 60) {
+        S.trail.push({ x: p.x - p.vx * 0.05, y: p.y + 4, life: 0, s, w: 0.6 + Math.random() * 0.4 });
+        if (Math.random() < 0.5) S.parts.push({ x: p.x + (Math.random() - .5) * 60 * s, y: p.y, z: 0, vx: -p.vx * 0.3 + (Math.random() - .5) * 80, vy: 0,
+          vz: 60 + Math.random() * 120, life: 0, max: 0.5 + Math.random() * 0.4, r: (2 + Math.random() * 4) * s, jam: Math.random() < 0.55 });
+      }
+      for (const d of S.donuts) {
+        const ds = depth(d.y), rx = (d.size * 0.42 + 55) * ds, ry = (d.size * 0.13 + 22) * ds;
+        const dx = (p.x - d.x) / rx, dy = (p.y - d.y) / ry;
+        if (dx * dx + dy * dy < 1) { hit(d); break; }
+      }
+      const ix = (p.x - ISLAND.x) / ISLAND.rx, iy = (p.y - ISLAND.y) / (ISLAND.ry + 26);
+      if (ix * ix + iy * iy < 1) land();
+    }
+    if (p.state === 'sink') { p.sink = Math.min(1, p.sink + dt * 1.6); p.alpha = 1 - p.sink; if (p.t > 1.1) Object.assign(p, newPlayer()); }
+  }
+  if (S.phase === 'landing') updateLanding(dt);
+
+  for (const q of S.parts) { q.life += dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vz -= 900 * dt; q.z += q.vz * dt; if (q.z < 0) q.life = q.max; }
+  S.parts = S.parts.filter(q => q.life < q.max);
+  for (const t of S.trail) t.life += dt; S.trail = S.trail.filter(t => t.life < 1.6); if (S.trail.length > 60) S.trail.splice(0, S.trail.length - 60);
+  for (const f of S.fireworks) { f.life += dt; f.vy += f.g * dt; f.vx *= 0.985; f.vy *= 0.985; f.x += f.vx * dt; f.y += f.vy * dt; }
+  S.fireworks = S.fireworks.filter(f => f.life < f.max);
+  for (const b of S.bokeh) { b.y -= b.v * dt; b.x += Math.sin(S.time * 0.4 + b.ph) * 6 * dt; if (b.y < -20) { b.y = H * 0.9; b.x = Math.random() * W; } }
+  if (S.phase === 'finale') { S.glow = Math.min(1, S.glow + dt * 0.5); if (S.dance) S.danceT += dt; }
+
+  // ---- cinematic camera ----
+  if (S.phase === 'play' && p) {
+    cam.tz = 1.14;
+    cam.tx = (X(p.x * 0.55 + ISLAND.x * 0.45) - cw / 2) * 0.9;
+    cam.ty = (Y(p.y * 0.6 + 450 * 0.4) - ch / 2) * 0.9;
+  } else if (S.phase === 'landing') {
+    cam.tz = 1.42; cam.tx = X(ISLAND.x - 40) - cw / 2; cam.ty = Y(282) - ch / 2;
+  } else if (S.phase === 'finale') {
+    cam.tz = 1.42 + Math.sin(S.time * 0.25) * 0.02; cam.tx = X(ISLAND.x - 40) - cw / 2; cam.ty = Y(282) - ch / 2;
+  } else { // intro: slow dreamy drift
+    cam.tz = 1.04 + Math.sin(S.time * 0.18) * 0.02; cam.tx = Math.sin(S.time * 0.12) * 30; cam.ty = 0;
+  }
+  const e = Math.min(1, dt * 3.6);
+  cam.z += (cam.tz - cam.z) * e; cam.x += (cam.tx - cam.x) * e; cam.y += (cam.ty - cam.y) * e;
+  const lx = cw / 2 * (1 - 1 / cam.z), ly = ch / 2 * (1 - 1 / cam.z);       // never show past the frame
+  cam.x = Math.max(-lx, Math.min(lx, cam.x)); cam.y = Math.max(-ly, Math.min(ly, cam.y));
+  S.titleA += ((S.phase === 'play' || S.phase === 'landing' ? 0.55 : 1) - S.titleA) * e;
+}
+
+function hit(d) {
+  const p = S.player; S.falls++; p.state = 'sink'; p.t = 0; S.shake = 1;
+  splash(p.x, p.y, depth(p.y), 60, 1.1); d.vx *= -1;
+  toast(HIT_MSGS[S.falls % HIT_MSGS.length]); if (navigator.vibrate) navigator.vibrate(60);
+}
+
+// ---------- landing → the kid lights his own candle, whole menorah in frame ----------
+// Order of Hanukkah: night 1 = first candle from the right, night 2 = second from the right, ...
+const NIGHT_CAPS = ['נר ראשון', 'נר שני', 'נר שלישי', 'נר רביעי', 'נר חמישי', 'נר שישי', 'נר שביעי', 'נר שמיני'];
+const LIGHT_SPOT = { x: 1215, y: 522 };      // in front of the menorah base
+let L = null;
+function land() {
+  const p = S.player; S.phase = 'landing';
+  L = { t: 0, from: { x: p.x, y: p.y }, spot: SPOTS[S.kid], wick: LIGHT_ORDER[S.kid], step: 'glide' };
+  splash(p.x, p.y, depth(p.y), 30, 0.6);
+}
+function kidHand(p) { // raised hand of the kid, world coords
+  const s = depth(p.y), h = KID_H * s;
+  return { x: p.x + (p.flip ? -1 : 1) * h * 0.18, y: p.y - h * 0.78 };
+}
+function updateLanding(dt) {
+  const p = S.player; L.t += dt;
+  if (L.step === 'glide') {                       // surf up onto the island, in front of the menorah
+    const e = Math.min(1, L.t / 0.7), ee = 1 - Math.pow(1 - e, 3);
+    p.x = L.from.x + (LIGHT_SPOT.x - L.from.x) * ee; p.y = L.from.y + (LIGHT_SPOT.y - L.from.y) * ee; p.tilt *= 0.85;
+    p.flip = WICKS[L.wick].x < p.x;
+    if (e >= 1) { L.step = 'closeup'; L.t = 0; openCloseup(S.kid); }
+  } else if (L.step === 'reach') {                // the lighting pole rises to the right candle
+    if (L.t > 1.5) {
+      L.step = 'cheer'; L.t = 0;
+      S.lit[L.wick] = true; S.glow = Math.min(1, S.glow + 0.2);
+      burst(WICKS[L.wick].x, WICKS[L.wick].y, 34);
+      updateRoster();
+      const c = document.querySelector('.counter'); c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop');
+    }
+  } else if (L.step === 'cheer') {                // little jump of joy, then walk to his place on the island
+    if (L.t > 0.9) { L.step = 'place'; L.t = 0; L.from = { x: p.x, y: p.y }; }
+  } else if (L.step === 'place') {
+    const e = Math.min(1, L.t / 0.6), ee = e * e * (3 - 2 * e);
+    p.x = L.from.x + (L.spot.x - L.from.x) * ee; p.y = L.from.y + (L.spot.y - L.from.y) * ee;
+    p.flip = L.spot.x < L.from.x;
+    if (e >= 1) {
+      S.arrived.push({ kid: S.kid, x: p.x, y: p.y, flip: p.x > ISLAND.x, ph: Math.random() * 6 });
+      S.kid++;
+      if (S.kid >= 8) finaleFilm(); else { S.phase = 'play'; S.player = newPlayer(); spawnDonuts(); playKid(S.kid); }
+      updateRoster();
+    }
+  }
+}
+function drawLightingPole() {
+  if (S.phase !== 'landing' || !L || (L.step !== 'reach' && L.step !== 'cheer')) return;
+  const p = S.player, hand = kidHand(p), w = WICKS[L.wick];
+  const e = L.step === 'reach' ? Math.min(1, L.t / 1.4) : 1, ee = 1 - Math.pow(1 - e, 3);
+  const tip = { x: hand.x + (w.x - hand.x) * ee, y: hand.y + (w.y + 6 - hand.y) * ee };
+  const pull = L.step === 'cheer' ? Math.min(1, L.t / 0.4) : 0;     // pole is pulled back after lighting
+  const tx = tip.x + (hand.x - tip.x) * pull * 0.5, ty = tip.y + (hand.y - tip.y) * pull * 0.5;
+  ctx.save(); ctx.lineCap = 'round';
+  const g = ctx.createLinearGradient(X(hand.x), Y(hand.y), X(tx), Y(ty));
+  g.addColorStop(0, '#8a6a2a'); g.addColorStop(0.5, '#e8c46a'); g.addColorStop(1, '#fff1b8');
+  ctx.strokeStyle = g; ctx.lineWidth = Math.max(2, 4 * k); ctx.shadowColor = 'rgba(255,200,90,.8)'; ctx.shadowBlur = 12 * k;
+  ctx.beginPath(); ctx.moveTo(X(hand.x), Y(hand.y)); ctx.lineTo(X(tx), Y(ty)); ctx.stroke();
+  ctx.restore();
+  if (L.step === 'reach' || pull < 1) drawFlame({ x: tx, y: ty + 4 }, 20);   // flame on the tip of the pole
+}
+// close-up: the real kid lights a candle (film), then a hard cut back to the wide shot of the whole menorah
+function openCloseup(i) {
+  hero.classList.add('cinema', 'filming');
+  const cap = document.getElementById('bigcap'); cap.textContent = NIGHT_CAPS[i];
+  cap.classList.remove('show'); void cap.offsetWidth; cap.classList.add('show');
+  cine.src = 'assets/v/light' + (i + 1) + '.mp4';
+  cine.oncanplay = () => { cine.oncanplay = null; cine.playbackRate = 1.1; cine.classList.add('on'); cine.play().catch(closeCine); };
+  cine.ontimeupdate = () => { if (cine.duration && cine.currentTime > cine.duration - 0.3) closeCine(); };
+  cine.onended = cine.onerror = cine.onclick = closeCine;
+  cine.load();
+  setTimeout(() => { if (L && L.step === 'closeup' && !cine.classList.contains('on')) closeCine(); }, 2500);
+}
+function closeCine() {
+  if (!L || L.step !== 'closeup') return;
+  cine.ontimeupdate = cine.onended = cine.onerror = cine.onclick = null;
+  cine.classList.remove('on'); hero.classList.remove('cinema', 'filming');
+  setTimeout(() => cine.pause(), 500);
+  // wide shot picks up with the pole already at the right candle — it catches a moment later
+  L.step = 'reach'; L.t = 1.5;
+}
+
+
+
+// the baker arrives with real sufganiyot — closing film, then the round dance
+function finaleFilm() {
+  S.phase = 'film'; S.player = null;
+  playFilm('assets/v/finale.mp4', () => finale(), 'חג שמח!');
+}
+// generic full-bleed film with letterbox + giant kinetic caption
+function playFilm(src, done, caption) {
+  hero.classList.add('cinema', 'filming');
+  const cap = document.getElementById('bigcap');
+  if (caption) { cap.textContent = caption; cap.classList.remove('show'); void cap.offsetWidth; cap.classList.add('show'); }
+  let finished = false;
+  const end = () => { if (finished) return; finished = true; cine.classList.remove('on'); hero.classList.remove('cinema', 'filming'); cap.classList.remove('show'); cine.onended = cine.onerror = null; setTimeout(() => cine.pause(), 600); done(); };
+  cine.src = src; cine.oncanplay = () => { cine.oncanplay = null; cine.classList.add('on'); cine.play().catch(end); };
+  cine.onended = end; cine.onerror = end; cine.ontimeupdate = null; cine.onclick = end;
+  cine.load();
+  setTimeout(() => { if (!cine.classList.contains('on')) end(); }, 3000);
+}
+
+let fwTimer;
+function finale() {
+  S.phase = 'finale'; S.player = null; S.dance = true; S.danceT = 0; S.donuts = [];
+  KV.forEach(kv => kv.v.play().catch(() => {}));
+  const secs = Math.round((performance.now() - S.startTime) / 1000);
+  document.getElementById('finaleStats').textContent =
+    `שמונה גולשים הגיעו לאי תוך ${secs} שניות` + (S.falls ? ` · ${S.falls} נפילות לריבה בדרך` : ' · בלי אף נפילה!');
+  setTimeout(() => document.getElementById('finale').classList.remove('hidden'), 6500);
+  for (let i = 0; i < 6; i++) setTimeout(launchFirework, i * 380);
+  clearInterval(fwTimer); fwTimer = setInterval(() => { if (S.phase === 'finale') launchFirework(); else clearInterval(fwTimer); }, 900);
+}
+
+// ---------- render ----------
+function drawBackground() {
+  const src = (sea.readyState >= 2 && !sea.error) ? sea : BG; if (!src) return;
+  ctx.drawImage(src, ox, oy, W * k, H * k);
+}
+
+// giant title, sitting behind the menorah and sinking into the jam
+function drawTitle() {
+  const txt = 'HAPPY HANUCA';
+  ctx.save(); ctx.globalAlpha = S.titleA;
+  let fs = 300 * k; ctx.font = `400 ${fs}px Anton, Impact, sans-serif`;
+  const w = ctx.measureText(txt).width; fs *= (1380 * k) / w; ctx.font = `400 ${fs}px Anton, Impact, sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+  // huge white letters in the sky; skyline, trees and the menorah are drawn over them
+  const base = Y(400), top = base - fs * 0.74;
+  const g = ctx.createLinearGradient(0, top, 0, base);
+  g.addColorStop(0, 'rgba(255,255,255,.96)'); g.addColorStop(0.7, 'rgba(240,248,255,.86)'); g.addColorStop(1, 'rgba(225,238,255,.55)');
+  ctx.fillStyle = g; ctx.shadowColor = 'rgba(20,50,120,.28)'; ctx.shadowBlur = 50 * k; ctx.shadowOffsetY = 10 * k;
+  ctx.fillText(txt, X(800), base);
+  ctx.restore();
+}
+function drawMenorahFront() { if (MENORAH) ctx.drawImage(MENORAH, X(0), Y(0), W * k, 482 * k); }
+
+function drawSunGlow() {
+  const x = X(270), y = Y(12), r = 420 * k * (1 + Math.sin(S.time * 0.9) * 0.05);
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, 'rgba(255,255,240,.55)'); g.addColorStop(0.25, 'rgba(255,245,220,.18)'); g.addColorStop(1, 'rgba(255,240,220,0)');
+  ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2); ctx.restore();
+}
+function drawBokeh() {
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (const b of S.bokeh) {
+    const tw = 0.5 + Math.sin(S.time * 2.3 + b.ph) * 0.5, x = X(b.x), y = Y(b.y), r = b.r * k;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(${b.c},${b.a * tw})`); g.addColorStop(0.6, `rgba(${b.c},${b.a * tw * 0.35})`); g.addColorStop(1, `rgba(${b.c},0)`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.28); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawTrail() {
+  for (const t of S.trail) {
+    const a = 1 - t.life / 1.6; ctx.save(); ctx.globalAlpha = a * 0.55;
+    ctx.translate(X(t.x), Y(t.y)); ctx.scale(1, 0.28);
+    const r = (34 + t.life * 70) * t.s * k * t.w, g = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r);
+    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.75, 'rgba(255,235,225,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.28); ctx.fill(); ctx.restore();
+  }
+}
+function drawDonut(d) {
+  const s = depth(d.y), bob = Math.sin(S.time * 1.6 + d.ph) * 5 * s, w = d.size * s * k, h = w * d.img.height / d.img.width;
+  const x = X(d.x), y = Y(d.y) + bob * k;
+  ctx.save(); ctx.translate(x, Y(d.y)); ctx.scale(1, 0.26);
+  const rg = ctx.createRadialGradient(0, 0, w * 0.3, 0, 0, w * 0.68);
+  rg.addColorStop(0, 'rgba(70,0,8,.55)'); rg.addColorStop(0.7, 'rgba(90,0,10,.25)'); rg.addColorStop(0.86, 'rgba(255,210,220,.28)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, w * 0.7, 0, 6.28); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.translate(x, y - h * 0.3); ctx.rotate(d.rot + Math.sin(S.time * 1.1 + d.ph) * 0.05);
+  ctx.drawImage(d.img, -w / 2, -h * 0.62, w, h); ctx.restore();
+}
+
+// draw kid i (video if ready, else still) standing on its board at world (wx, wy)
+function drawKid(i, wx, wy, o = {}) {
+  const s = depth(o.shadowY != null ? o.shadowY : wy), hgt = KID_H * s * k;
+  const kv = KV[i], useV = kv && kv.ready && kv.v.readyState >= 2;
+  const img = STILLS[i];
+  let sx, sy, sw, sh, src, ax, ay; // anchor = board bottom centre, fraction of the drawn box
+  if (useV) { const b = kv.box; src = kv.v; sx = b.x; sy = b.y; sw = b.w; sh = b.h; ax = (b.cx - b.x) / b.w; ay = (b.by - b.y) / b.h; }
+  else { src = img; sx = 0; sy = 0; sw = img.width; sh = img.height; ax = 0.5; ay = 0.97; }
+  const dh = hgt / ay, dw = dh * sw / sh;
+  const bob = useV ? 0 : Math.sin(S.time * 5.2 + (o.ph || 0)) * 4;
+  const x = X(wx), y = Y(wy) + bob * s * k + (o.sink || 0) * hgt * 0.5;
+  ctx.save(); ctx.translate(x, Y(o.shadowY != null ? o.shadowY : wy) + 3 * s * k); ctx.scale(1, 0.24);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, hgt * 0.42);
+  g.addColorStop(0, o.still ? 'rgba(120,80,110,.35)' : 'rgba(60,0,10,.55)'); g.addColorStop(1, 'rgba(60,0,10,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, hgt * 0.42, 0, 6.28); ctx.fill(); ctx.restore();
+  if (!o.still && !o.sink) { // reflection in the jam
+    ctx.save(); ctx.globalAlpha = 0.15 * (o.alpha == null ? 1 : o.alpha);
+    ctx.translate(x, Y(wy) + 5 * s * k); ctx.scale(o.flip ? -1 : 1, -0.42);
+    ctx.drawImage(src, sx, sy, sw, sh, -dw * ax, -dh * ay, dw, dh); ctx.restore();
+  }
+  ctx.save(); ctx.globalAlpha = o.alpha == null ? 1 : o.alpha;
+  ctx.translate(x, y); ctx.rotate(o.tilt || 0); if (o.flip) ctx.scale(-1, 1);
+  if (o.sink) { ctx.beginPath(); ctx.rect(-dw, -dh * 1.2, dw * 2, dh * 1.2 - o.sink * hgt * 0.5); ctx.clip(); }
+  ctx.drawImage(src, sx, sy, sw, sh, -dw * ax, -dh * ay, dw, dh);
+  // warm-pink grade so they sit in the dreamy light
+  ctx.globalCompositeOperation = 'source-atop'; ctx.globalAlpha = 0.12; ctx.fillStyle = '#ff9fb8';
+  ctx.restore();
+}
+
+function drawFlame(w, i) {
+  const x = X(w.x), y = Y(w.y), t = S.time + i * 3.1;
+  const n = Math.sin(t * 11) * 0.5 + Math.sin(t * 17.3) * 0.3 + Math.sin(t * 5.1) * 0.2;
+  const h = (30 + n * 3) * k, wd = 7.5 * k, lean = Math.sin(t * 1.7) * 1.6 * k + n * 0.6 * k;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  let g = ctx.createRadialGradient(x, y - h * 0.5, 0, x, y - h * 0.5, 110 * k);
+  g.addColorStop(0, 'rgba(255,170,70,.30)'); g.addColorStop(0.35, 'rgba(255,130,40,.10)'); g.addColorStop(1, 'rgba(255,110,30,0)');
+  ctx.fillStyle = g; ctx.fillRect(x - 110 * k, y - h * 0.5 - 110 * k, 220 * k, 220 * k);
+  const blob = (dx, dy, sy, r, stops) => { ctx.save(); ctx.translate(x + dx, y + dy); ctx.scale(1, sy);
+    const gg = ctx.createRadialGradient(0, 0, 0, 0, 0, r); stops.forEach(([o, c]) => gg.addColorStop(o, c));
+    ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.28); ctx.fill(); ctx.restore(); };
+  blob(lean * 0.5, -h * 0.42, 2.5, wd * 1.15, [[0, 'rgba(255,200,90,.85)'], [0.55, 'rgba(255,120,20,.45)'], [1, 'rgba(255,80,0,0)']]);
+  blob(lean * 0.3, -h * 0.36, 2.3, wd * 0.62, [[0, 'rgba(255,255,245,1)'], [0.6, 'rgba(255,235,170,.85)'], [1, 'rgba(255,200,100,0)']]);
+  blob(lean, -h * 0.86, 2.2, wd * 0.5, [[0, 'rgba(255,180,60,.7)'], [1, 'rgba(255,110,20,0)']]);
+  ctx.restore();
+  ctx.save(); ctx.translate(x, y - 2 * k); ctx.scale(1, 1.4);
+  g = ctx.createRadialGradient(0, 0, 0, 0, 0, wd * 0.55); g.addColorStop(0, 'rgba(90,140,255,.55)'); g.addColorStop(1, 'rgba(90,140,255,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, wd * 0.55, 0, 6.28); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.globalCompositeOperation = 'screen';
+  g = ctx.createRadialGradient(x, y + 12 * k, 0, x, y + 12 * k, 22 * k); g.addColorStop(0, 'rgba(255,220,150,.55)'); g.addColorStop(1, 'rgba(255,200,120,0)');
+  ctx.fillStyle = g; ctx.fillRect(x - 22 * k, y - 10 * k, 44 * k, 44 * k); ctx.restore();
+}
+function drawParticles() {
+  for (const q of S.parts) {
+    ctx.globalAlpha = 1 - q.life / q.max; ctx.fillStyle = q.jam ? '#b3001b' : '#fffaf3';
+    ctx.beginPath(); ctx.arc(X(q.x), Y(q.y - q.z * 0.6), Math.max(0.5, q.r * k), 0, 6.28); ctx.fill();
+  }
+  for (const f of S.fireworks) { ctx.globalAlpha = 1 - f.life / f.max; ctx.fillStyle = f.c; ctx.beginPath(); ctx.arc(X(f.x), Y(f.y), 2.4 * k + 1, 0, 6.28); ctx.fill(); }
+  ctx.globalAlpha = 1;
+}
+function drawGlow() {
+  const strength = (S.lit.filter(Boolean).length - 1) / 8 * 0.16 + S.glow * 0.1; if (strength <= 0) return;
+  const cx = X(1154), cy = Y(200), g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(cw, ch) * 0.8);
+  g.addColorStop(0, `rgba(255,200,110,${strength})`); g.addColorStop(0.5, `rgba(255,150,60,${strength * 0.35})`); g.addColorStop(1, 'rgba(255,120,40,0)');
+  ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch); ctx.restore();
+}
+function drawTargetCursor() {
+  if (!(S.phase === 'play' && input.active && input.tx != null && S.player && S.player.state === 'ride')) return;
+  const s = depth(Math.max(DEPTH0 + 20, input.ty));
+  ctx.save(); ctx.translate(X(input.tx), Y(input.ty)); ctx.scale(1, 0.32); ctx.strokeStyle = 'rgba(255,240,230,.7)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0, 0, (26 + Math.sin(S.time * 6) * 3) * s * k * 1.6, 0, 6.28); ctx.stroke(); ctx.restore();
+}
+function drawVignette() {
+  const g = ctx.createRadialGradient(cw / 2, ch * 0.45, Math.min(cw, ch) * 0.35, cw / 2, ch * 0.5, Math.max(cw, ch) * 0.75);
+  g.addColorStop(0, 'rgba(5,15,40,0)'); g.addColorStop(1, 'rgba(5,15,40,.32)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
+}
+
+function render() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cw, ch);
+  ctx.save();
+  ctx.translate(cw / 2, ch / 2); ctx.scale(cam.z, cam.z); ctx.translate(-cw / 2 - cam.x, -ch / 2 - cam.y);
+  if (S.shake > 0) ctx.translate((Math.random() - .5) * 14 * S.shake, (Math.random() - .5) * 10 * S.shake);
+  drawBackground();
+  drawSunGlow();
+  drawTitle();
+  drawMenorahFront();
+  drawGlow();
+  S.lit.forEach((on, i) => { if (on) drawFlame(WICKS[i], i); });
+  drawTrail(); drawTargetCursor();
+
+  const items = [];
+  for (const d of S.donuts) items.push({ y: d.y, f: () => drawDonut(d) });
+  for (const a of S.arrived) {
+    if (S.dance) {
+      const ramp = Math.min(1, S.danceT / 1.6), ang = a.kid / 8 * Math.PI * 2 + S.danceT * 0.9;
+      const tx = ISLAND.x + Math.cos(ang) * 225, ty = 516 + Math.sin(ang) * 12;
+      const x = a.x + (tx - a.x) * ramp, y = a.y + (ty - a.y) * ramp;
+      const hop = Math.abs(Math.sin(S.danceT * 5 + a.kid * 0.8)) * 26 * ramp;
+      items.push({ y, f: () => drawKid(a.kid, x, y - hop, { flip: -Math.sin(ang) < 0, still: true, shadowY: y, tilt: Math.sin(S.danceT * 5 + a.kid) * 0.1 * ramp }) });
+    } else items.push({ y: a.y, f: () => drawKid(a.kid, a.x, a.y, { flip: a.flip, still: true, ph: a.ph }) });
+  }
+  const p = S.player;
+  if (p && S.kid < 8) { const hop = (S.phase === 'landing' && L && L.step === 'cheer') ? Math.abs(Math.sin(L.t * 9)) * 22 : 0;
+    items.push({ y: p.y, f: () => drawKid(S.kid, p.x, p.y - hop, { tilt: p.tilt, flip: p.flip, alpha: p.alpha, sink: p.sink, shadowY: p.y, still: S.phase === 'landing' }) }); }
+  items.sort((a, b) => a.y - b.y).forEach(it => it.f());
+
+  drawParticles();
+  drawBokeh();
+  if (DEBUG) {
+    ctx.strokeStyle = 'cyan'; ctx.beginPath(); ctx.ellipse(X(ISLAND.x), Y(ISLAND.y), ISLAND.rx * k, (ISLAND.ry + 26) * k, 0, 0, 6.28); ctx.stroke();
+    WICKS.forEach(w => { ctx.fillStyle = 'cyan'; ctx.fillRect(X(w.x) - 2, Y(w.y) - 2, 4, 4); });
+  }
+  ctx.restore();
+  drawVignette();
+}
+
+// ---------- loop ----------
+let last = performance.now();
+function frame(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; update(dt); render(); requestAnimationFrame(frame); }
+setTimeout(() => document.getElementById('hint').classList.add('fade'), 14000);
+
+(async () => {
+  resize(); initBokeh();
+  await loadAll();
+  buildRoster(); spawnDonuts();
+  KV.forEach(kv => { kv.v.play().then(() => kv.v.pause()).catch(() => {}); });   // warm up decoders
+  requestAnimationFrame(frame);
+  // opening film: drone flies down into the park, giant title
+  if (!DEBUG) { S.phase = 'film'; playFilm('assets/v/intro.mp4', () => { S.phase = 'intro'; }, 'HAPPY HANUCA'); }
+  if (DEBUG) window.__dbg = { S, land, startGame, closeCine, KV, step: n => { for (let i = 0; i < n; i++) update(1 / 60); render(); } };
+  if (DEBUG && /autostart/.test(location.search)) startGame();
+})();
+})();

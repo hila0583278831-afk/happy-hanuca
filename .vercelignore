@@ -1,0 +1,12 @@
+src/
+.claude/
+serve.js
+assets/bg.png
+assets/donut-1.png
+assets/donut-2.png
+assets/donuts-ref.png
+assets/kid-*.png
+assets/kids-*.png
+assets/s-*.png
+assets/menorah-top.png
+*.tmp.mp4

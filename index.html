@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>גלישה לאור · חנוכה</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Karantina:wght@400;700&family=Frank+Ruhl+Libre:wght@700;900&family=Heebo:wght@300;400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section class="hero" id="hero">
+  <video id="sea" src="assets/sea.mp4" poster="assets/bg.jpg" muted loop playsinline autoplay preload="auto"></video>
+  <canvas id="game"></canvas>
+  <video id="cine" muted playsinline preload="auto"></video>
+  <div class="bars" aria-hidden="true"><i></i><i></i></div>
+  <div class="bigcap" id="bigcap" aria-live="polite"></div>
+
+  <header class="hud-top">
+    <div class="brand">
+      <span class="eyebrow">גולשים לאור · שמונה ילדים, ים אחד של ריבה</span>
+    </div>
+    <div class="counter" aria-live="polite">
+      <span class="counter-num" id="litNum">0</span><span class="counter-of">/8</span>
+      <span class="counter-label">נרות דולקים</span>
+    </div>
+  </header>
+
+  <footer class="hud-bottom">
+    <ol class="roster" id="roster"></ol>
+    <p class="hint" id="hint">הזיזו את העכבר כדי לנווט · באצבע: גררו · או מקשי החצים</p>
+  </footer>
+
+  <div class="overlay" id="intro">
+    <aside class="brief" aria-label="הוראות המשחק">
+      <div class="brief-top">
+        <span class="brief-tag" dir="ltr">HANUKKAH · 8 NIGHTS</span>
+        <span class="brief-tag">משחק</span>
+      </div>
+      <h2 class="brief-title">שמונה ילדים.<br><em>נר אחד לכל אחד.</em></h2>
+      <ol class="brief-steps">
+        <li><span class="n">01</span><b>מנווטים.</b> עכבר, אצבע או חיצים.</li>
+        <li><span class="n">02</span><b>עוקפים.</b> נגיעה בסופגנייה מחזירה לחוף.</li>
+        <li><span class="n">03</span><b>מדליקים.</b> מגיעים לאי ומדליקים את הנר הבא.</li>
+      </ol>
+      <button class="brief-cta" id="startBtn"><span>יוצאים לגלוש</span><i aria-hidden="true">←</i></button>
+    </aside>
+  </div>
+
+  <div class="overlay hidden" id="finale">
+    <div class="card finale-card">
+      <span class="eyebrow">כל שמונת הנרות דולקים</span>
+      <h2 class="big">חג אורים שמח!</h2>
+      <p id="finaleStats"></p>
+      <button class="btn" id="againBtn">גולשים שוב</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+</section>
+<script src="game.js"></script>
+</body>
+</html>
