@@ -558,6 +558,8 @@ function drawVignette() {
 }
 
 function render() {
+  if (!cvs.clientWidth || !cvs.clientHeight) return;          // not laid out yet
+  if (cw !== cvs.clientWidth || ch !== cvs.clientHeight || !k) resize();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cw, ch);
   ctx.save();
   ctx.translate(cw / 2, ch / 2); ctx.scale(cam.z, cam.z); ctx.translate(-cw / 2 - cam.x, -ch / 2 - cam.y);
