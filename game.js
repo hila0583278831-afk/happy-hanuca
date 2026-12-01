@@ -122,23 +122,34 @@ const input = { tx: null, ty: null, keys: {}, active: false };
 const newPlayer = () => ({ x: START.x, y: START.y, vx: 0, vy: 0, tilt: 0, flip: false, state: 'enter', t: 0, alpha: 0, sink: 0, hop: 0 });
 
 const DONUTS_PER_RUN = 10;
-function freeSpot(y) { // a point in the jam, away from the start beach
-  let x = 0; for (let t = 0; t < 30; t++) { x = 120 + Math.random() * 1480; if (y < shoreY(x) - 50 && Math.hypot((x - START.x) / 330, (y - START.y) / 170) > 1) break; }
-  return x;
+function inJam(x, y) {   // inside the lake, off the start beach and the island
+  if (y < 520 || y > shoreY(x) - 50 || x < 90 || x > W - 90) return false;
+  if (Math.hypot((x - START.x) / 330, (y - START.y) / 170) < 1) return false;
+  const ix = (x - ISLAND.x) / (ISLAND.rx + 90), iy = (y - ISLAND.y) / (ISLAND.ry + 50);
+  return ix * ix + iy * iy > 1;
 }
-function spawnDonuts() {   // 10 sufganiyot to jump on (points) + spinning dreidels (sink you)
-  const mul = 1 + S.kid * 0.12; S.donuts = []; S.dreidels = [];
-  for (let i = 0; i < DONUTS_PER_RUN; i++) {
-    const y = 540 + (i + 0.5) / DONUTS_PER_RUN * 375 + (Math.random() - 0.5) * 22;
-    S.donuts.push({ x: freeSpot(y), y, vx: (Math.random() < 0.5 ? -1 : 1) * (18 + Math.random() * 26) * mul,
-      img: DONUTS[i % 2], size: 128 + Math.random() * 36, ph: Math.random() * 6.28, rot: (Math.random() - 0.5) * 0.25 });
+function scatter(n, gap, taken) {   // n points spread over the whole lake, at least `gap` apart
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    let best = null, bestD = -1;
+    for (let t = 0; t < 60; t++) {
+      const x = 90 + Math.random() * (W - 180), y = 525 + Math.random() * 400;
+      if (!inJam(x, y)) continue;
+      let dmin = 1e9; for (const p of [...pts, ...taken]) dmin = Math.min(dmin, Math.hypot(p.x - x, (p.y - y) * 2.2));
+      if (dmin > gap) { best = { x, y }; break; }
+      if (dmin > bestD) { bestD = dmin; best = { x, y }; }
+    }
+    if (best) pts.push(best);
   }
-  const nd = 3 + Math.floor(S.kid * 0.6);
-  for (let i = 0; i < nd; i++) {
-    const y = 560 + (i + 0.5) / nd * 340 + (Math.random() - 0.5) * 30;
-    S.dreidels.push({ x: freeSpot(y), y, vx: (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 45) * mul,
-      size: 112 + Math.random() * 26, ph: Math.random() * 6.28, spin: 7 + Math.random() * 4 });
-  }
+  return pts;
+}
+function spawnDonuts() {   // 10 sufganiyot scattered over the lake (points) + a swarm of spinning dreidels (sink you)
+  const mul = 1 + S.kid * 0.1; S.donuts = []; S.dreidels = [];
+  scatter(DONUTS_PER_RUN, 230, []).forEach((p, i) => S.donuts.push({ x: p.x, y: p.y, vx: (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 10),
+    img: DONUTS[i % 2], size: 128 + Math.random() * 36, ph: Math.random() * 6.28, rot: (Math.random() - 0.5) * 0.25 }));
+  const nd = 14 + S.kid;      // 14 dreidels on night 1, up to 21 on night 8
+  scatter(nd, 125, S.donuts).forEach(p => S.dreidels.push({ x: p.x, y: p.y, vx: (Math.random() < 0.5 ? -1 : 1) * (26 + Math.random() * 40) * mul,
+    size: 100 + Math.random() * 26, ph: Math.random() * 6.28, spin: 7 + Math.random() * 4 }));
 }
 function initBokeh() {
   S.bokeh = [];

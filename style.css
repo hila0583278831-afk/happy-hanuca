@@ -163,3 +163,7 @@ h1 em{font-family:"Frank Ruhl Libre",serif;font-weight:900;font-size:.62em;verti
 .counter.score .counter-num{color:#fff}
 .finale-score{font-family:"Frank Ruhl Libre",serif;font-weight:900;font-size:clamp(26px,3vw,40px);color:#ffd36b;margin:6px 0 2px}
 .finale-score span{font-size:1.5em}
+
+/* instruction icons */
+.brief-steps .ico{height:1.7em;width:auto;vertical-align:-.5em;margin-inline-end:7px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.35))}
+.brief-steps li>span:last-child{opacity:.88}
