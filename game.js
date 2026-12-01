@@ -179,9 +179,20 @@ function startGame() {
   Object.assign(S, { phase: 'play', kid: 0, falls: 0, arrived: [], dance: false, danceT: 0, glow: 0, fireworks: [],
     lit: [false, false, false, false, true, false, false, false, false] });
   S.player = newPlayer(); S.startTime = performance.now();
-  spawnDonuts(); updateRoster(); playKid(0);
+  spawnDonuts(); updateRoster(); playKid(0); sndWater();
   sea.play().catch(() => {});
 }
+
+// ---------- sound: water ambience + fire on lighting, with a mute toggle ----------
+const SND = { water: new Audio('assets/sfx/water.mp3'), fire: 'assets/sfx/fire.mp3', on: localStorage.getItem('hh-sound') !== 'off' };
+SND.water.loop = true; SND.water.volume = 0.45; SND.water.preload = 'auto';
+const sndBtn = document.getElementById('soundBtn');
+function sndPaint() { sndBtn.classList.toggle('off', !SND.on); sndBtn.setAttribute('aria-pressed', SND.on); sndBtn.setAttribute('aria-label', SND.on ? 'השתקת צלילים' : 'הפעלת צלילים'); }
+function sndWater() { if (SND.on && hero.classList.contains('playing')) SND.water.play().catch(() => {}); else SND.water.pause(); }
+function sndFire(vol = 0.9) { if (!SND.on) return; const a = new Audio(SND.fire); a.volume = vol; a.play().catch(() => {}); }
+function sndDuck(d) { SND.water.volume = d ? 0.2 : 0.45; }
+sndBtn.onclick = () => { SND.on = !SND.on; localStorage.setItem('hh-sound', SND.on ? 'on' : 'off'); sndPaint(); sndWater(); };
+sndPaint();
 document.getElementById('startBtn').onclick = startGame;
 document.getElementById('againBtn').onclick = startGame;
 function playKid(i) { KV.forEach((kv, n) => { if (n === i) kv.v.play().catch(() => {}); else kv.v.pause(); }); }
@@ -335,7 +346,7 @@ function updateLanding(dt) {
     if (L.t > 1.5) {
       L.step = 'cheer'; L.t = 0;
       S.lit[L.wick] = true; S.glow = Math.min(1, S.glow + 0.2);
-      burst(WICKS[L.wick].x, WICKS[L.wick].y, 34);
+      burst(WICKS[L.wick].x, WICKS[L.wick].y, 34); sndFire(0.45);
       updateRoster();
       const c = document.querySelector('.counter'); c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop');
     }
@@ -375,7 +386,8 @@ function openCloseup(i) {
   cap.classList.remove('show'); void cap.offsetWidth; cap.classList.add('show');
   cine.src = 'assets/v/light' + (i + 1) + '.mp4';
   cine.oncanplay = () => { cine.oncanplay = null; cine.playbackRate = 1.1; cine.classList.add('on'); cine.play().catch(closeCine); };
-  cine.ontimeupdate = () => { if (cine.duration && cine.currentTime > cine.duration - 0.3) closeCine(); };
+  let fired = false; sndDuck(true);
+  cine.ontimeupdate = () => { if (!fired && cine.currentTime > 1.6) { fired = true; sndFire(); } if (cine.duration && cine.currentTime > cine.duration - 0.3) closeCine(); };
   cine.onended = cine.onerror = cine.onclick = closeCine;
   cine.load();
   setTimeout(() => { if (L && L.step === 'closeup' && !cine.classList.contains('on')) closeCine(); }, 2500);
@@ -383,7 +395,7 @@ function openCloseup(i) {
 function closeCine() {
   if (!L || L.step !== 'closeup') return;
   cine.ontimeupdate = cine.onended = cine.onerror = cine.onclick = null;
-  cine.classList.remove('on'); hero.classList.remove('cinema', 'filming');
+  cine.classList.remove('on'); hero.classList.remove('cinema', 'filming'); sndDuck(false);
   setTimeout(() => cine.pause(), 500);
   // wide shot picks up with the pole already at the right candle — it catches a moment later
   L.step = 'reach'; L.t = 1.5;
