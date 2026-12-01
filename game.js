@@ -212,13 +212,19 @@ function sndPaint() { sndBtn.classList.toggle('off', !SND.on); sndBtn.setAttribu
 function sndWater() { if (SND.on && hero.classList.contains('playing')) SND.water.play().catch(() => {}); else SND.water.pause(); }
 function sndFire(vol = 0.9) { if (!SND.on) return; const a = new Audio(SND.fire); a.volume = vol; a.play().catch(() => {}); }
 let actx = null;
-function sndBoing() {
+function sndBoing() {   // bright retro "coin" chime: two quick rising notes
   if (!SND.on) return;
-  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); const t = actx.currentTime;
-    const o = actx.createOscillator(), gn = actx.createGain(); o.type = 'sine';
-    o.frequency.setValueAtTime(260, t); o.frequency.exponentialRampToValueAtTime(720, t + 0.12); o.frequency.exponentialRampToValueAtTime(420, t + 0.28);
-    gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(0.32, t + 0.02); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
-    o.connect(gn).connect(actx.destination); o.start(t); o.stop(t + 0.34); } catch (e) {}
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume();
+    const t = actx.currentTime, out = actx.createGain(); out.gain.value = 0.16; out.connect(actx.destination);
+    const note = (freq, start, len) => {
+      const o = actx.createOscillator(), gn = actx.createGain(); o.type = 'square'; o.frequency.setValueAtTime(freq, t + start);
+      gn.gain.setValueAtTime(0.0001, t + start); gn.gain.exponentialRampToValueAtTime(1, t + start + 0.005);
+      gn.gain.setValueAtTime(1, t + start + len * 0.25); gn.gain.exponentialRampToValueAtTime(0.0001, t + start + len);
+      o.connect(gn).connect(out); o.start(t + start); o.stop(t + start + len + 0.02);
+    };
+    note(988, 0, 0.08);      // B5
+    note(1319, 0.075, 0.42); // E6, rings out
+  } catch (e) {}
 }
 function sndDuck(d) { SND.water.volume = d ? 0.2 : 0.45; }
 sndBtn.onclick = () => { SND.on = !SND.on; localStorage.setItem('hh-sound', SND.on ? 'on' : 'off'); sndPaint(); sndWater(); };
