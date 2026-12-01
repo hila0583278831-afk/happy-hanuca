@@ -22,9 +22,15 @@
     <div class="brand">
       <span class="eyebrow">גולשים לאור · שמונה ילדים, ים אחד של ריבה</span>
     </div>
-    <div class="counter" aria-live="polite">
-      <span class="counter-num" id="litNum">0</span><span class="counter-of">/8</span>
-      <span class="counter-label">נרות דולקים</span>
+    <div class="counters">
+      <div class="counter score" aria-live="polite">
+        <span class="counter-num" id="scoreNum">0</span>
+        <span class="counter-label">סופגניות</span>
+      </div>
+      <div class="counter" aria-live="polite">
+        <span class="counter-num" id="litNum">0</span><span class="counter-of">/8</span>
+        <span class="counter-label">נרות דולקים</span>
+      </div>
     </div>
   </header>
 
@@ -42,7 +48,7 @@
       <h2 class="brief-title">שמונה ילדים.<br><em>נר אחד לכל אחד.</em></h2>
       <ol class="brief-steps">
         <li><span class="n">01</span><b>מנווטים.</b> עכבר, אצבע או חיצים.</li>
-        <li><span class="n">02</span><b>עוקפים.</b> נגיעה בסופגנייה מחזירה לחוף.</li>
+        <li><span class="n">02</span><b>קופצים.</b> כל סופגנייה = נקודה. סביבון מטביע.</li>
         <li><span class="n">03</span><b>מדליקים.</b> מגיעים לאי ומדליקים את הנר הבא.</li>
       </ol>
       <button class="brief-cta" id="startBtn"><span>יוצאים לגלוש</span><i aria-hidden="true">←</i></button>
@@ -53,6 +59,7 @@
     <div class="card finale-card">
       <span class="eyebrow">כל שמונת הנרות דולקים</span>
       <h2 class="big">חג אורים שמח!</h2>
+      <p class="finale-score"><span id="finaleScore">0</span> סופגניות</p>
       <p id="finaleStats"></p>
       <button class="btn" id="againBtn">גולשים שוב</button>
     </div>

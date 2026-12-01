@@ -79,7 +79,7 @@ function soften(c) { // donut dissolves into the jam
   return c;
 }
 
-let BG = null, MENORAH = null, DONUTS = [], STILLS = [], KV = [];
+let BG = null, MENORAH = null, DONUTS = [], STILLS = [], KV = [], DREIDEL = null;
 
 // a kid = looping transparent video (real motion) + still fallback / portrait
 function makeKidVideo(i) {
@@ -102,11 +102,11 @@ function measure(kid) { // content box of the clip (alpha bbox of a frame)
 }
 
 async function loadAll() {
-  const [bg, men, da, db, ...ks] = await Promise.all([
-    "assets/bg.jpg", "assets/front.png", "assets/donut-a.png", "assets/donut-b.png",
+  const [bg, men, da, db, dr, ...ks] = await Promise.all([
+    "assets/bg.jpg", "assets/front.png", "assets/donut-a.png", "assets/donut-b.png", "assets/dreidel.png",
     ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => "assets/k" + n + ".png")].map(loadImg));
   BG = bg; MENORAH = men;
-  DONUTS = [trim(da), trim(db)].map(soften);
+  DONUTS = [trim(da), trim(db)].map(soften); DREIDEL = trim(dr);
   STILLS = ks.map(im => trim(im));
   if (canAlphaWebm) KV = STILLS.map((_, i) => makeKidVideo(i));
   try { await document.fonts.load('400 100px Anton'); } catch (e) {}
@@ -115,20 +115,29 @@ async function loadAll() {
 // ---------- state ----------
 const S = {
   phase: 'intro', kid: 0, lit: [false, false, false, false, true, false, false, false, false],
-  player: null, donuts: [], parts: [], trail: [], fireworks: [], bokeh: [], arrived: [],
+  player: null, donuts: [], dreidels: [], pops: [], score: 0, parts: [], trail: [], fireworks: [], bokeh: [], arrived: [],
   falls: 0, shake: 0, time: 0, glow: 0, startTime: 0, dance: false, danceT: 0, titleA: 1,
 };
 const input = { tx: null, ty: null, keys: {}, active: false };
-const newPlayer = () => ({ x: START.x, y: START.y, vx: 0, vy: 0, tilt: 0, flip: false, state: 'enter', t: 0, alpha: 0, sink: 0 });
+const newPlayer = () => ({ x: START.x, y: START.y, vx: 0, vy: 0, tilt: 0, flip: false, state: 'enter', t: 0, alpha: 0, sink: 0, hop: 0 });
 
-function spawnDonuts() {
-  const n = 5 + S.kid, mul = 1 + S.kid * 0.13; S.donuts = [];
-  for (let i = 0; i < n; i++) {
-    const y = 545 + (i + 0.5) / n * 370 + (Math.random() - 0.5) * 24;
-    let x = 0; for (let t = 0; t < 30; t++) { x = 120 + Math.random() * 1480; if (y < shoreY(x) - 50 && Math.hypot((x - START.x) / 330, (y - START.y) / 170) > 1) break; }
-    S.donuts.push({ x, y,
-      vx: (Math.random() < 0.5 ? -1 : 1) * (28 + Math.random() * 40) * mul,
-      img: DONUTS[i % 2], size: 175 + Math.random() * 60, ph: Math.random() * 6.28, rot: (Math.random() - 0.5) * 0.25 });
+const DONUTS_PER_RUN = 10;
+function freeSpot(y) { // a point in the jam, away from the start beach
+  let x = 0; for (let t = 0; t < 30; t++) { x = 120 + Math.random() * 1480; if (y < shoreY(x) - 50 && Math.hypot((x - START.x) / 330, (y - START.y) / 170) > 1) break; }
+  return x;
+}
+function spawnDonuts() {   // 10 sufganiyot to jump on (points) + spinning dreidels (sink you)
+  const mul = 1 + S.kid * 0.12; S.donuts = []; S.dreidels = [];
+  for (let i = 0; i < DONUTS_PER_RUN; i++) {
+    const y = 540 + (i + 0.5) / DONUTS_PER_RUN * 375 + (Math.random() - 0.5) * 22;
+    S.donuts.push({ x: freeSpot(y), y, vx: (Math.random() < 0.5 ? -1 : 1) * (18 + Math.random() * 26) * mul,
+      img: DONUTS[i % 2], size: 128 + Math.random() * 36, ph: Math.random() * 6.28, rot: (Math.random() - 0.5) * 0.25 });
+  }
+  const nd = 3 + Math.floor(S.kid * 0.6);
+  for (let i = 0; i < nd; i++) {
+    const y = 560 + (i + 0.5) / nd * 340 + (Math.random() - 0.5) * 30;
+    S.dreidels.push({ x: freeSpot(y), y, vx: (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 45) * mul,
+      size: 112 + Math.random() * 26, ph: Math.random() * 6.28, spin: 7 + Math.random() * 4 });
   }
 }
 function initBokeh() {
@@ -169,17 +178,18 @@ function toast(msg, gold) {
   toastEl.textContent = msg; toastEl.className = 'toast show' + (gold ? ' gold' : '');
   clearTimeout(toastT); toastT = setTimeout(() => toastEl.className = 'toast' + (gold ? ' gold' : ''), 1300);
 }
-const HIT_MSGS = ['אופס! סופגנייה!', 'פלאש בריבה!', 'נדבקת! חוזרים לחוף', 'כמעט! עוד פעם'];
+const HIT_MSGS = ['סביבון! טבעת בריבה!', 'בום! סביבון!', 'טבעת! חוזרים לחוף', 'הסביבון ניצח הפעם'];
+const SCORE_MSGS = { 5: 'חצי דרך! 5 סופגניות', 10: 'כל ה-10! אלוף הסופגניות', 25: '25 סופגניות!', 50: '50! מלך הריבה', 80: 'מושלם! כל 80 הסופגניות' };
 const LIT_MSGS = ['נר ראשון!', 'נר שני!', 'נר שלישי!', 'נר רביעי!', 'נר חמישי!', 'נר שישי!', 'נר שביעי!', 'נר שמיני!'];
 
 function startGame() {
   document.getElementById('intro').classList.add('hidden');
   document.getElementById('finale').classList.add('hidden');
   hero.classList.add('playing');
-  Object.assign(S, { phase: 'play', kid: 0, falls: 0, arrived: [], dance: false, danceT: 0, glow: 0, fireworks: [],
+  Object.assign(S, { phase: 'play', kid: 0, falls: 0, score: 0, pops: [], arrived: [], dance: false, danceT: 0, glow: 0, fireworks: [],
     lit: [false, false, false, false, true, false, false, false, false] });
   S.player = newPlayer(); S.startTime = performance.now();
-  spawnDonuts(); updateRoster(); playKid(0); sndWater();
+  spawnDonuts(); updateRoster(); playKid(0); sndWater(); document.getElementById('scoreNum').textContent = '0';
   sea.play().catch(() => {});
 }
 
@@ -190,6 +200,15 @@ const sndBtn = document.getElementById('soundBtn');
 function sndPaint() { sndBtn.classList.toggle('off', !SND.on); sndBtn.setAttribute('aria-pressed', SND.on); sndBtn.setAttribute('aria-label', SND.on ? 'השתקת צלילים' : 'הפעלת צלילים'); }
 function sndWater() { if (SND.on && hero.classList.contains('playing')) SND.water.play().catch(() => {}); else SND.water.pause(); }
 function sndFire(vol = 0.9) { if (!SND.on) return; const a = new Audio(SND.fire); a.volume = vol; a.play().catch(() => {}); }
+let actx = null;
+function sndBoing() {
+  if (!SND.on) return;
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); const t = actx.currentTime;
+    const o = actx.createOscillator(), gn = actx.createGain(); o.type = 'sine';
+    o.frequency.setValueAtTime(260, t); o.frequency.exponentialRampToValueAtTime(720, t + 0.12); o.frequency.exponentialRampToValueAtTime(420, t + 0.28);
+    gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(0.32, t + 0.02); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+    o.connect(gn).connect(actx.destination); o.start(t); o.stop(t + 0.34); } catch (e) {}
+}
 function sndDuck(d) { SND.water.volume = d ? 0.2 : 0.45; }
 sndBtn.onclick = () => { SND.on = !SND.on; localStorage.setItem('hh-sound', SND.on ? 'on' : 'off'); sndPaint(); sndWater(); };
 sndPaint();
@@ -239,7 +258,7 @@ function update(dt) {
   S.time += dt;
   if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 2.2);
 
-  for (const d of S.donuts) {
+  for (const d of [...S.donuts, ...S.dreidels]) {
     d.x += d.vx * dt * depth(d.y);
     if (d.x < 40) { d.x = 40; d.vx *= -1; }
     if (d.x > W - 40) { d.x = W - 40; d.vx *= -1; }
@@ -277,13 +296,20 @@ function update(dt) {
           vz: 60 + Math.random() * 120, life: 0, max: 0.5 + Math.random() * 0.4, r: (2 + Math.random() * 4) * s, jam: Math.random() < 0.55 });
       }
       for (const d of S.donuts) {
-        const ds = depth(d.y), rx = (d.size * 0.42 + 55) * ds, ry = (d.size * 0.13 + 22) * ds;
+        const ds = depth(d.y), rx = (d.size * 0.42 + 50) * ds, ry = (d.size * 0.13 + 22) * ds;
+        const dx = (p.x - d.x) / rx, dy = (p.y - d.y) / ry;
+        if (dx * dx + dy * dy < 1) { collect(d); break; }
+      }
+      if (p.hop <= 0) for (const d of S.dreidels) {      // mid-jump you sail over a dreidel
+        const ds = depth(d.y), rx = (d.size * 0.3 + 38) * ds, ry = (d.size * 0.1 + 18) * ds;
         const dx = (p.x - d.x) / rx, dy = (p.y - d.y) / ry;
         if (dx * dx + dy * dy < 1) { hit(d); break; }
       }
       const ix = (p.x - ISLAND.x) / ISLAND.rx, iy = (p.y - ISLAND.y) / (ISLAND.ry + 26);
       if (ix * ix + iy * iy < 1) land();
     }
+    if (p.hop > 0) p.hop = Math.max(0, p.hop - dt);
+    for (const q of S.pops) q.t += dt; S.pops = S.pops.filter(q => q.t < 1.1);
     if (p.state === 'sink') { p.sink = Math.min(1, p.sink + dt * 1.6); p.alpha = 1 - p.sink; if (p.t > 1.1) Object.assign(p, newPlayer()); }
   }
   if (S.phase === 'landing') updateLanding(dt);
@@ -315,8 +341,21 @@ function update(dt) {
   S.titleA += ((S.phase === 'play' || S.phase === 'landing' ? 0.55 : 1) - S.titleA) * e;
 }
 
+const HOP_T = 0.5;
+function collect(d) {   // the kid bounces onto a sufganiya: +1 point
+  const p = S.player; S.donuts = S.donuts.filter(o => o !== d);
+  S.score++; p.hop = HOP_T;
+  const s = depth(d.y);
+  for (let i = 0; i < 26; i++) { const a = Math.random() * 6.28, v = 60 + Math.random() * 160;
+    S.parts.push({ x: d.x, y: d.y, z: 20 * s, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.3, vz: 120 + Math.random() * 200, life: 0, max: 0.6 + Math.random() * 0.4, r: (2 + Math.random() * 3.5) * s, jam: i % 4 === 0 }); }
+  S.pops.push({ x: d.x, y: d.y - 40, t: 0 });
+  document.getElementById('scoreNum').textContent = S.score;
+  const c = document.getElementById('scoreNum').parentElement; c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop');
+  if (SCORE_MSGS[S.score]) toast(SCORE_MSGS[S.score], true);
+  if (typeof sndBoing === 'function') sndBoing();
+}
 function hit(d) {
-  const p = S.player; S.falls++; p.state = 'sink'; p.t = 0; S.shake = 1;
+  const p = S.player; S.falls++; p.state = 'sink'; p.t = 0; p.hop = 0; S.shake = 1;
   splash(p.x, p.y, depth(p.y), 60, 1.1); d.vx *= -1;
   toast(HIT_MSGS[S.falls % HIT_MSGS.length]); if (navigator.vibrate) navigator.vibrate(60);
 }
@@ -423,11 +462,12 @@ function playFilm(src, done, caption) {
 
 let fwTimer;
 function finale() {
-  S.phase = 'finale'; S.player = null; S.dance = true; S.danceT = 0; S.donuts = [];
+  S.phase = 'finale'; S.player = null; S.dance = true; S.danceT = 0; S.donuts = []; S.dreidels = [];
   KV.forEach(kv => kv.v.play().catch(() => {}));
   const secs = Math.round((performance.now() - S.startTime) / 1000);
   document.getElementById('finaleStats').textContent =
     `שמונה גולשים הגיעו לאי תוך ${secs} שניות` + (S.falls ? ` · ${S.falls} נפילות לריבה בדרך` : ' · בלי אף נפילה!');
+  document.getElementById('finaleScore').textContent = S.score;
   setTimeout(() => document.getElementById('finale').classList.remove('hidden'), 6500);
   for (let i = 0; i < 6; i++) setTimeout(launchFirework, i * 380);
   clearInterval(fwTimer); fwTimer = setInterval(() => { if (S.phase === 'finale') launchFirework(); else clearInterval(fwTimer); }, 900);
@@ -480,6 +520,30 @@ function drawTrail() {
     g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.75, 'rgba(255,235,225,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.28); ctx.fill(); ctx.restore();
   }
+}
+function drawDreidel(d) {
+  const s = depth(d.y), w = d.size * s * k, h = w * DREIDEL.height / DREIDEL.width;
+  const x = X(d.x), y = Y(d.y), t = S.time * d.spin + d.ph;
+  ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.28);            // swirl it stirs in the jam
+  for (let r = 0; r < 3; r++) { const rr = w * (0.36 + r * 0.16 + ((S.time * 0.8 + d.ph) % 1) * 0.12);
+    ctx.strokeStyle = `rgba(255,215,225,${0.32 - r * 0.09})`; ctx.lineWidth = 2 * s * k + 0.5;
+    ctx.beginPath(); ctx.arc(0, 0, rr, t * 0.3 + r, t * 0.3 + r + 4.2); ctx.stroke(); }
+  const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, w * 0.45); rg.addColorStop(0, 'rgba(50,0,8,.5)'); rg.addColorStop(1, 'rgba(50,0,8,0)');
+  ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, w * 0.45, 0, 6.28); ctx.fill(); ctx.restore();
+  const face = Math.cos(t), wob = Math.sin(S.time * 2.3 + d.ph) * 0.14;
+  ctx.save(); ctx.translate(x, y + 4 * s * k); ctx.rotate(wob);
+  ctx.scale((face < 0 ? -1 : 1) * (0.72 + 0.28 * Math.abs(face)), 1);   // spinning on its tip
+  ctx.drawImage(DREIDEL, -w / 2, -h * 0.96, w, h);
+  ctx.globalCompositeOperation = 'source-atop'; ctx.globalAlpha = 0.25 * (1 - Math.abs(face)); ctx.fillStyle = '#001040';
+  ctx.fillRect(-w / 2, -h, w, h); ctx.restore();
+}
+function drawPops() {
+  ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const q of S.pops) { const a = 1 - q.t / 1.1, s = depth(q.y);
+    ctx.globalAlpha = a; ctx.font = `900 ${Math.round(46 * s * k + 10)}px "Frank Ruhl Libre", serif`;
+    ctx.lineWidth = 5 * s * k; ctx.strokeStyle = 'rgba(90,0,20,.75)'; ctx.fillStyle = '#ffd36b';
+    const yy = Y(q.y) - q.t * 90 * s * k; ctx.strokeText('+1', X(q.x), yy); ctx.fillText('+1', X(q.x), yy); }
+  ctx.restore();
 }
 function drawDonut(d) {
   const s = depth(d.y), bob = Math.sin(S.time * 1.6 + d.ph) * 5 * s, w = d.size * s * k, h = w * d.img.height / d.img.width;
@@ -586,6 +650,7 @@ function render() {
 
   const items = [];
   for (const d of S.donuts) items.push({ y: d.y, f: () => drawDonut(d) });
+  for (const d of S.dreidels) items.push({ y: d.y, f: () => drawDreidel(d) });
   for (const a of S.arrived) {
     if (S.dance) {
       const ramp = Math.min(1, S.danceT / 1.6), ang = a.kid / 8 * Math.PI * 2 + S.danceT * 0.9;
@@ -596,11 +661,11 @@ function render() {
     } else items.push({ y: a.y, f: () => drawKid(a.kid, a.x, a.y, { flip: a.flip, still: true, ph: a.ph }) });
   }
   const p = S.player;
-  if (p && S.kid < 8) { const hop = (S.phase === 'landing' && L && L.step === 'cheer') ? Math.abs(Math.sin(L.t * 9)) * 22 : 0;
+  if (p && S.kid < 8) { const hop = (S.phase === 'landing' && L && L.step === 'cheer') ? Math.abs(Math.sin(L.t * 9)) * 22 : (p.hop > 0 ? Math.sin(Math.PI * (1 - p.hop / HOP_T)) * 70 * depth(p.y) : 0);
     items.push({ y: p.y, f: () => drawKid(S.kid, p.x, p.y - hop, { tilt: p.tilt, flip: p.flip, alpha: p.alpha, sink: p.sink, shadowY: p.y, still: S.phase === 'landing' }) }); }
   items.sort((a, b) => a.y - b.y).forEach(it => it.f());
 
-  drawParticles();
+  drawParticles(); drawPops();
   drawBokeh();
   if (DEBUG) {
     ctx.strokeStyle = 'cyan'; ctx.beginPath(); ctx.ellipse(X(ISLAND.x), Y(ISLAND.y), ISLAND.rx * k, (ISLAND.ry + 26) * k, 0, 0, 6.28); ctx.stroke();
