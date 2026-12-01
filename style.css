@@ -143,3 +143,7 @@ h1 em{font-family:"Frank Ruhl Libre",serif;font-weight:900;font-size:.62em;verti
 .brief-title{font-family:"Ping HL","Heebo",sans-serif!important;font-weight:700!important;letter-spacing:-.02em;line-height:1.04}
 .brief-steps li,.brief-cta,.brief-tag:not([dir="ltr"]){font-family:"Ping HL","Heebo",sans-serif!important}
 .brief-cta{font-weight:700!important}
+
+/* panel must read well even where backdrop-filter is not applied */
+.brief{background:linear-gradient(160deg,rgba(14,32,66,.78),rgba(8,20,44,.7))!important;border-color:rgba(255,255,255,.26)!important}
+.brief-title,.brief-steps li{text-shadow:0 1px 12px rgba(0,10,30,.35)}
