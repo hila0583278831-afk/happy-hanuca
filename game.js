@@ -211,7 +211,19 @@ const SND = { water: new Audio('assets/sfx/water.mp3'), fire: 'assets/sfx/fire.m
 SND.water.loop = true; SND.water.volume = 0.45; SND.water.preload = 'auto';
 const sndBtn = document.getElementById('soundBtn');
 function sndPaint() { sndBtn.classList.toggle('off', !SND.on); sndBtn.setAttribute('aria-pressed', SND.on); sndBtn.setAttribute('aria-label', SND.on ? 'השתקת צלילים' : 'הפעלת צלילים'); }
-function sndWater() { if (SND.on && hero.classList.contains('playing')) SND.water.play().catch(() => {}); else SND.water.pause(); }
+let heroInView = true, waterFade = 0;
+function sndWater() {   // the water only plays while a run is on screen: not at the finale, not in a hidden tab, not scrolled away
+  const want = SND.on && hero.classList.contains('playing') && S.phase !== 'finale' && !document.hidden && heroInView;
+  if (want) { clearInterval(waterFade); SND.water.volume = 0.45; SND.water.play().catch(() => {}); } else SND.water.pause();
+}
+function sndWaterFadeOut(ms = 2500) {
+  clearInterval(waterFade); const v0 = SND.water.volume, t0 = performance.now();
+  waterFade = setInterval(() => { const p = Math.min(1, (performance.now() - t0) / ms); SND.water.volume = v0 * (1 - p);
+    if (p >= 1) { clearInterval(waterFade); SND.water.pause(); SND.water.volume = 0.45; } }, 50);
+}
+document.addEventListener('visibilitychange', sndWater);
+const heroIO = 'IntersectionObserver' in window ? new IntersectionObserver(es => { heroInView = es[0].isIntersecting; sndWater(); }, { threshold: 0.25 }) : null;
+if (heroIO) heroIO.observe(hero);
 function sndFire(vol = 0.9) { if (!SND.on) return; const a = new Audio(SND.fire); a.volume = vol; a.play().catch(() => {}); }
 let actx = null;
 function sndBoing() {   // bright retro "coin" chime: two quick rising notes
@@ -228,7 +240,7 @@ function sndBoing() {   // bright retro "coin" chime: two quick rising notes
     note(1319, 0.075, 0.42); // E6, rings out
   } catch (e) {}
 }
-function sndDuck(d) { SND.water.volume = d ? 0.2 : 0.45; }
+function sndDuck(d) { if (S.phase !== 'finale') SND.water.volume = d ? 0.2 : 0.45; }
 sndBtn.onclick = () => { SND.on = !SND.on; localStorage.setItem('hh-sound', SND.on ? 'on' : 'off'); sndPaint(); sndWater(); };
 sndPaint();
 document.getElementById('startBtn').onclick = startGame;
@@ -463,6 +475,7 @@ function closeCine() {
 
 // the baker arrives with real sufganiyot — closing film, then the round dance
 function finaleFilm() {
+  sndWaterFadeOut(2000);
   S.phase = 'film'; S.player = null;
   playFilm('assets/v/finale.mp4', () => finale(), 'חג שמח!');
 }
@@ -481,7 +494,7 @@ function playFilm(src, done, caption) {
 
 let fwTimer;
 function finale() {
-  S.phase = 'finale'; S.player = null; S.dance = true; S.danceT = 0; S.donuts = []; S.dreidels = [];
+  S.phase = 'finale'; S.player = null; S.dance = true; S.danceT = 0; S.donuts = []; S.dreidels = []; sndWater();
   KV.forEach(kv => { if (kv.on) kv.v.play().catch(() => {}); });
   setTimeout(() => { if (S.phase === 'finale') KV.forEach(kv => kv.v.pause()); }, 7000);
   const secs = Math.round((performance.now() - S.startTime) / 1000);
