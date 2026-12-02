@@ -164,3 +164,9 @@ h1 em{font-family:"Frank Ruhl Libre",serif;font-weight:900;font-size:.62em;verti
 /* instruction icons */
 .brief-steps .ico{height:1.7em;width:auto;vertical-align:-.5em;margin-inline-end:7px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.35))}
 .brief-steps li>span:last-child{opacity:.88}
+
+/* films sit exactly between the letterbox bars; spinner while a film is still loading */
+#cine{height:calc(100% - 10vh)!important}
+.hero.loading-film::after{content:"";position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;
+  border:3px solid rgba(255,255,255,.25);border-top-color:#ffd36b;animation:filmspin .8s linear infinite;z-index:7;pointer-events:none}
+@keyframes filmspin{to{transform:rotate(360deg)}}

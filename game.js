@@ -460,13 +460,13 @@ function openCloseup(i) {
   cine.ontimeupdate = () => { if (!fired && cine.currentTime > 1.6) { fired = true; sndFire(); } if (cine.duration && cine.currentTime > cine.duration - 0.3) closeCine(); };
   cine.onended = cine.onerror = cine.onclick = closeCine;
   cine.load();
-  setTimeout(() => { if (L && L.step === 'closeup' && !cine.classList.contains('on')) closeCine(); }, 2500);
+  setTimeout(() => { if (L && L.step === 'closeup' && !cine.classList.contains('on')) closeCine(); }, 6000);
 }
 function closeCine() {
   if (!L || L.step !== 'closeup') return;
-  cine.ontimeupdate = cine.onended = cine.onerror = cine.onclick = null;
+  cine.ontimeupdate = cine.onended = cine.onerror = cine.onclick = cine.oncanplay = null;
   cine.classList.remove('on'); hero.classList.remove('cinema', 'filming'); sndDuck(false);
-  setTimeout(() => cine.pause(), 500);
+  setTimeout(stopCine, 500);
   // wide shot picks up with the pole already at the right candle — it catches a moment later
   L.step = 'reach'; L.t = 1.5;
 }
@@ -480,16 +480,27 @@ function finaleFilm() {
   playFilm('assets/v/finale.mp4', () => finale(), 'חג שמח!');
 }
 // generic full-bleed film with letterbox + giant kinetic caption
+function resumeCine() { if (!document.hidden && cine.classList.contains('on') && cine.paused && !cine.ended) cine.play().catch(() => {}); }   // a film paused by a background tab continues on return
+document.addEventListener('visibilitychange', resumeCine);
+function stopCine() {
+  cine.oncanplay = cine.onended = cine.onerror = cine.onclick = cine.ontimeupdate = cine.onwaiting = cine.onplaying = null;
+  clearTimeout(cine._stall); cine.classList.remove('on'); hero.classList.remove('loading-film');
+  cine.pause(); cine.removeAttribute('src'); cine.load();
+}
 function playFilm(src, done, caption) {
   hero.classList.add('cinema', 'filming');
   const cap = document.getElementById('bigcap');
   if (caption) { cap.textContent = caption; cap.classList.remove('show'); void cap.offsetWidth; cap.classList.add('show'); }
   let finished = false;
-  const end = () => { if (finished) return; finished = true; cine.classList.remove('on'); hero.classList.remove('cinema', 'filming'); cap.classList.remove('show'); cine.onended = cine.onerror = null; setTimeout(() => cine.pause(), 600); done(); };
-  cine.src = src; cine.oncanplay = () => { cine.oncanplay = null; cine.classList.add('on'); cine.play().catch(end); };
+  const end = () => { if (finished) return; finished = true; hero.classList.remove('cinema', 'filming'); cap.classList.remove('show'); cine.classList.remove('on'); setTimeout(stopCine, 450); done(); };
+  hero.classList.add('loading-film');
+  cine.src = src; cine.oncanplay = () => { cine.oncanplay = null; hero.classList.remove('loading-film'); cine.classList.add('on'); cine.play().catch(end); };
   cine.onended = end; cine.onerror = end; cine.ontimeupdate = null; cine.onclick = end;
+  // mid-film buffering: give it 4s to recover, then skip instead of freezing
+  cine.onwaiting = () => { clearTimeout(cine._stall); cine._stall = setTimeout(end, 4000); };
+  cine.onplaying = () => clearTimeout(cine._stall);
   cine.load();
-  setTimeout(() => { if (!cine.classList.contains('on')) end(); }, 3000);
+  setTimeout(() => { if (!finished && !cine.classList.contains('on')) end(); }, 7000);   // slow connection: wait up to 7s, then skip
 }
 
 let fwTimer;
