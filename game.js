@@ -36,19 +36,25 @@ const ctx = cvs.getContext('2d');
 const sea = document.getElementById('sea');
 const cine = document.getElementById('cine');
 const hero = document.getElementById('hero');
-let cw = 0, ch = 0, dpr = 1, k = 1, ox = 0, oy = 0;
+let cw = 0, ch = 0, dpr = 1, k = 1, ox = 0, oy = 0, PORTRAIT = false;
 const cam = { z: 1, x: 0, y: 0, tz: 1, tx: 0, ty: 0 };
 
 function resize() {
   dpr = Math.min(1.5, window.devicePixelRatio || 1);
   cw = cvs.clientWidth; ch = cvs.clientHeight;
   cvs.width = Math.round(cw * dpr); cvs.height = Math.round(ch * dpr);
-  const cover = Math.max(cw / W, ch / H);
-  k = Math.min(cover, cw / 1300);
-  ox = (cw - W * k) * 0.62;
-  oy = (ch - H * k) * 0.5;
+  PORTRAIT = ch > cw * 1.05;
+  if (PORTRAIT) {          // phone held upright: the world is as tall as the screen, wider than it, and the camera pans
+    k = ch / H; ox = 0; oy = 0;
+  } else {
+    const cover = Math.max(cw / W, ch / H);
+    k = Math.min(cover, cw / 1300);
+    ox = (cw - W * k) * 0.62;
+    oy = (ch - H * k) * 0.5;
+  }
 }
 window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 const X = x => ox + x * k, Y = y => oy + y * k;
 
 // ---------- assets ----------
@@ -354,7 +360,16 @@ function update(dt) {
   if (S.phase === 'finale') { S.glow = Math.min(1, S.glow + dt * 0.5); if (S.dance) S.danceT += dt; }
 
   // ---- cinematic camera ----
-  if (S.phase === 'play' && p) {
+  const fitZ = worldW => Math.min(1, cw / (worldW * k));   // zoom that fits worldW world-pixels across the screen
+  if (PORTRAIT) {
+    if (S.phase === 'play' && p) {           // follow the kid, looking a little ahead toward the island
+      cam.tz = 1; cam.tx = X(p.x + 70 + p.vx * 0.25) - cw / 2; cam.ty = 0;
+    } else if (S.phase === 'landing' || S.phase === 'finale') {   // pull back so the whole menorah (and the dance) fits
+      cam.tz = fitZ(S.phase === 'finale' ? 820 : 700); cam.tx = X(ISLAND.x - 60) - cw / 2; cam.ty = Y(330) - ch / 2;
+    } else {                                 // intro: slow pan across the park toward the menorah
+      cam.tz = 1; cam.tx = X(W * 0.62 + Math.sin(S.time * 0.12) * 380) - cw / 2; cam.ty = 0;
+    }
+  } else if (S.phase === 'play' && p) {
     cam.tz = 1.14;
     cam.tx = (X(p.x * 0.55 + ISLAND.x * 0.45) - cw / 2) * 0.9;
     cam.ty = (Y(p.y * 0.6 + 450 * 0.4) - ch / 2) * 0.9;
@@ -367,8 +382,13 @@ function update(dt) {
   }
   const e = Math.min(1, dt * 3.6);
   cam.z += (cam.tz - cam.z) * e; cam.x += (cam.tx - cam.x) * e; cam.y += (cam.ty - cam.y) * e;
-  const lx = cw / 2 * (1 - 1 / cam.z), ly = ch / 2 * (1 - 1 / cam.z);       // never show past the frame
-  cam.x = Math.max(-lx, Math.min(lx, cam.x)); cam.y = Math.max(-ly, Math.min(ly, cam.y));
+  if (PORTRAIT) {   // keep the view inside the world (centred when the view is bigger than the world)
+    const hw = cw / (2 * cam.z), hh = ch / (2 * cam.z), clampC = (c, lo, hi) => lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, c));
+    cam.x = clampC(cam.x + cw / 2, X(0) + hw, X(W) - hw) - cw / 2; cam.y = clampC(cam.y + ch / 2, Y(0) + hh, Y(H) - hh) - ch / 2;
+  } else {
+    const lx = cw / 2 * (1 - 1 / cam.z), ly = ch / 2 * (1 - 1 / cam.z);       // never show past the frame
+    cam.x = Math.max(-lx, Math.min(lx, cam.x)); cam.y = Math.max(-ly, Math.min(ly, cam.y));
+  }
   S.titleA += ((S.phase === 'play' || S.phase === 'landing' ? 0.55 : 1) - S.titleA) * e;
 }
 
@@ -710,7 +730,8 @@ function drawGlow() {
   const strength = (S.lit.filter(Boolean).length - 1) / 8 * 0.16 + S.glow * 0.1; if (strength <= 0) return;
   const cx = X(1154), cy = Y(200), g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(cw, ch) * 0.8);
   g.addColorStop(0, `rgba(255,200,110,${strength})`); g.addColorStop(0.5, `rgba(255,150,60,${strength * 0.35})`); g.addColorStop(1, 'rgba(255,120,40,0)');
-  ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch); ctx.restore();
+  ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.fillStyle = g;
+  ctx.fillRect(cw / 2 + cam.x - cw / (2 * cam.z), ch / 2 + cam.y - ch / (2 * cam.z), cw / cam.z, ch / cam.z); ctx.restore();
 }
 function drawTargetCursor() {
   if (!(S.phase === 'play' && input.active && input.tx != null && S.player && S.player.state === 'ride')) return;

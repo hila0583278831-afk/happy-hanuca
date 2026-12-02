@@ -168,3 +168,13 @@ h1 em{font-family:"Frank Ruhl Libre",serif;font-weight:900;font-size:.62em;verti
 /* films sit exactly between the letterbox bars; dark screen while a film is still loading */
 #cine{height:calc(100% - 10vh)!important}
 .hero.loading-film #sea,.hero.loading-film #game{opacity:0}   /* dark screen while a film loads: the film comes first, then the scene */
+
+/* phones held upright */
+@media (max-width:760px){
+  .sound-btn{top:clamp(14px,2.4vh,26px);bottom:auto;left:14px;width:42px;height:42px}
+}
+@media (orientation:portrait){
+  /* films are wide: show the whole frame (menorah + kid), centred, instead of cropping the sides */
+  #cine{top:0!important;height:100%!important;object-fit:contain!important;object-position:50% 50%!important}
+  .hero.cinema .bars i{height:0}
+}
