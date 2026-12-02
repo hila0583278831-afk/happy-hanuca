@@ -8,10 +8,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Karantina:wght@400;700&family=Frank+Ruhl+Libre:wght@700;900&family=Heebo:wght@300;400;500;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<script>/* Ping HL is a licensed local font: only load it where the files exist (local preview) */
+if (/^(localhost|127.0.0.1)$/.test(location.hostname)) { const s = document.createElement("style"); s.textContent = [["regular",400],["medium",500],["bold",700]].map(([n,w]) => `@font-face{font-family:"Ping HL";src:url("assets/fonts/ping-hl-${n}.ttf") format("truetype");font-weight:${w};font-display:swap}`).join(""); document.head.appendChild(s); }</script>
 </head>
 <body>
 <section class="hero" id="hero">
-  <video id="sea" src="assets/sea.mp4" poster="assets/bg.jpg" muted loop playsinline autoplay preload="auto"></video>
+  <video id="sea" src="assets/sea.mp4" poster="assets/bg.webp" muted loop playsinline autoplay preload="auto"></video>
   <canvas id="game"></canvas>
   <video id="cine" muted playsinline preload="auto"></video>
   <div class="bars" aria-hidden="true"><i></i><i></i></div>
@@ -48,8 +50,8 @@
       <h2 class="brief-title">שמונה ילדים.<br><em>נר אחד לכל אחד.</em></h2>
       <ol class="brief-steps">
         <li><span class="n">01</span><b>מנווטים.</b><span>עכבר, אצבע או חיצים. הגולש נוסע אחרי הסמן.</span></li>
-        <li><span class="n">02</span><b><img class="ico" src="assets/donut-a.png" alt="">קופצים על סופגניות.</b><span>כל סופגנייה היא נקודה. 10 מחכות בכל חצייה.</span></li>
-        <li><span class="n">03</span><b><img class="ico" src="assets/dreidel.png" alt="">נזהרים מסביבונים.</b><span>נגיעה בסביבון מטביעה בריבה וחוזרים לחוף.</span></li>
+        <li><span class="n">02</span><b><img class="ico" src="assets/donut-a.webp" alt="">קופצים על סופגניות.</b><span>כל סופגנייה היא נקודה. 10 מחכות בכל חצייה.</span></li>
+        <li><span class="n">03</span><b><img class="ico" src="assets/dreidel.webp" alt="">נזהרים מסביבונים.</b><span>נגיעה בסביבון מטביעה בריבה וחוזרים לחוף.</span></li>
         <li><span class="n">04</span><b>מדליקים.</b><span>מגיעים לאי ומדליקים את הנר של הלילה.</span></li>
       </ol>
       <button class="brief-cta" id="startBtn"><span>יוצאים לגלוש</span><i aria-hidden="true">←</i></button>

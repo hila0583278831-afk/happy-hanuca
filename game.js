@@ -84,11 +84,13 @@ let BG = null, MENORAH = null, DONUTS = [], STILLS = [], KV = [], DREIDEL = null
 // a kid = looping transparent video (real motion) + still fallback / portrait
 function makeKidVideo(i) {
   const v = document.createElement('video');
-  v.src = `assets/v/surf${i + 1}.webm`; v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto';
-  const kid = { v, ready: false, box: null };
+  v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto';
+  const kid = { v, ready: false, box: null, src: `assets/v/surf${i + 1}.webm`, on: false };
   v.addEventListener('loadeddata', () => measure(kid));
-  v.load();
   return kid;
+}
+function ensureKid(i) {   // start downloading kid i's clip only when it is needed
+  const kv = KV[i]; if (!kv || kv.on) return; kv.on = true; kv.v.src = kv.src; kv.v.load();
 }
 function measure(kid) { // content box of the clip (alpha bbox of a frame)
   const v = kid.v, s = 150, c = document.createElement('canvas'); c.width = s; c.height = s;
@@ -103,8 +105,8 @@ function measure(kid) { // content box of the clip (alpha bbox of a frame)
 
 async function loadAll() {
   const [bg, men, da, db, dr, ...ks] = await Promise.all([
-    "assets/bg.jpg", "assets/front.png", "assets/donut-a.png", "assets/donut-b.png", "assets/dreidel.png",
-    ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => "assets/k" + n + ".png")].map(loadImg));
+    "assets/bg.webp", "assets/front.webp", "assets/donut-a.webp", "assets/donut-b.webp", "assets/dreidel.webp",
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => "assets/k" + n + ".webp")].map(loadImg));
   BG = bg; MENORAH = men;
   DONUTS = [trim(da), trim(db)].map(soften); DREIDEL = trim(dr);
   STILLS = ks.map(im => trim(im));
@@ -231,7 +233,7 @@ sndBtn.onclick = () => { SND.on = !SND.on; localStorage.setItem('hh-sound', SND.
 sndPaint();
 document.getElementById('startBtn').onclick = startGame;
 document.getElementById('againBtn').onclick = startGame;
-function playKid(i) { KV.forEach((kv, n) => { if (n === i) kv.v.play().catch(() => {}); else kv.v.pause(); }); }
+function playKid(i) { ensureKid(i); ensureKid(i + 1); KV.forEach((kv, n) => { if (n === i) kv.v.play().catch(() => {}); else if (kv.on) kv.v.pause(); }); }
 
 // ---------- input (screen → world, through the camera) ----------
 function toWorld(cx, cy) {
@@ -480,7 +482,8 @@ function playFilm(src, done, caption) {
 let fwTimer;
 function finale() {
   S.phase = 'finale'; S.player = null; S.dance = true; S.danceT = 0; S.donuts = []; S.dreidels = [];
-  KV.forEach(kv => kv.v.play().catch(() => {}));
+  KV.forEach(kv => { if (kv.on) kv.v.play().catch(() => {}); });
+  setTimeout(() => { if (S.phase === 'finale') KV.forEach(kv => kv.v.pause()); }, 7000);
   const secs = Math.round((performance.now() - S.startTime) / 1000);
   document.getElementById('finaleStats').textContent =
     `שמונה גולשים הגיעו לאי תוך ${secs} שניות` + (S.falls ? ` · ${S.falls} נפילות לריבה בדרך` : ' · בלי אף נפילה!');
@@ -497,7 +500,47 @@ function drawBackground() {
 }
 
 // giant title, sitting behind the menorah and sinking into the jam
+const SPR = {};
+function sprite(name, size, paint) {   // soft shapes drawn once, reused every frame
+  if (SPR[name]) return SPR[name];
+  const c = document.createElement('canvas'); c.width = c.height = size; paint(c.getContext('2d'), size / 2); return (SPR[name] = c);
+}
+const bokehSpr = () => sprite('bokeh', 64, (g, r) => { const gr = g.createRadialGradient(r, r, 0, r, r, r);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.6, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, r * 2, r * 2); });
+const trailSpr = () => sprite('trail', 128, (g, r) => { const gr = g.createRadialGradient(r, r, r * 0.5, r, r, r);
+  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.75, 'rgba(255,235,225,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(r, r, r, 0, 6.28); g.fill(); });
+const donutShadowSpr = () => sprite('dshadow', 128, (g, r) => { const gr = g.createRadialGradient(r, r, r * 0.3 / 0.7, r, r, r * 0.68 / 0.7);
+  gr.addColorStop(0, 'rgba(70,0,8,.55)'); gr.addColorStop(0.7, 'rgba(90,0,10,.25)'); gr.addColorStop(0.86, 'rgba(255,210,220,.28)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(r, r, r, 0, 6.28); g.fill(); });
+const dreidelShadowSpr = () => sprite('drshadow', 64, (g, r) => { const gr = g.createRadialGradient(r, r, 0, r, r, r);
+  gr.addColorStop(0, 'rgba(50,0,8,.5)'); gr.addColorStop(1, 'rgba(50,0,8,0)'); g.fillStyle = gr; g.fillRect(0, 0, r * 2, r * 2); });
+
+// the giant title is rendered once per screen size (its blurred shadow is costly), then just stamped
+let titleCache = null, titleKey = '';
+function buildTitle() {
+  const txt = 'HAPPY HANUCA';
+  const c = document.createElement('canvas'), m = c.getContext('2d');
+  let fs = 300 * k; m.font = `400 ${fs}px Anton, Impact, sans-serif`;
+  const tw = m.measureText(txt).width; fs *= (1380 * k) / tw; m.font = `400 ${fs}px Anton, Impact, sans-serif`;
+  const w = m.measureText(txt).width, pad = 80 * k + 20, top = fs * 0.74;
+  c.width = Math.ceil((w + pad * 2) * dpr); c.height = Math.ceil((top + fs * 0.1 + pad * 2) * dpr);
+  const g = c.getContext('2d'); g.scale(dpr, dpr);
+  g.font = `400 ${fs}px Anton, Impact, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  const base = pad + top, gr = g.createLinearGradient(0, base - top, 0, base);
+  gr.addColorStop(0, 'rgba(255,255,255,.96)'); gr.addColorStop(0.7, 'rgba(240,248,255,.86)'); gr.addColorStop(1, 'rgba(225,238,255,.55)');
+  g.fillStyle = gr; g.shadowColor = 'rgba(20,50,120,.28)'; g.shadowBlur = 50 * k * dpr; g.shadowOffsetY = 10 * k * dpr;
+  g.fillText(txt, (w + pad * 2) / 2, base);
+  titleCache = { c, w: c.width / dpr, h: c.height / dpr, cx: (w + pad * 2) / 2, base };
+}
 function drawTitle() {
+  const key = cw + 'x' + ch + 'x' + k + 'x' + dpr + (document.fonts && document.fonts.check('400 100px Anton') ? 'A' : '');
+  if (key !== titleKey) { titleKey = key; buildTitle(); }
+  ctx.save(); ctx.globalAlpha = S.titleA;
+  ctx.drawImage(titleCache.c, X(800) - titleCache.cx, Y(400) - titleCache.base, titleCache.w, titleCache.h);
+  ctx.restore();
+}
+function drawTitleLive() {
   const txt = 'HAPPY HANUCA';
   ctx.save(); ctx.globalAlpha = S.titleA;
   let fs = 300 * k; ctx.font = `400 ${fs}px Anton, Impact, sans-serif`;
@@ -523,9 +566,7 @@ function drawBokeh() {
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
   for (const b of S.bokeh) {
     const tw = 0.5 + Math.sin(S.time * 2.3 + b.ph) * 0.5, x = X(b.x), y = Y(b.y), r = b.r * k;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, `rgba(${b.c},${b.a * tw})`); g.addColorStop(0.6, `rgba(${b.c},${b.a * tw * 0.35})`); g.addColorStop(1, `rgba(${b.c},0)`);
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.28); ctx.fill();
+    ctx.globalAlpha = b.a * tw; ctx.drawImage(bokehSpr(), x - r, y - r, r * 2, r * 2);
   }
   ctx.restore();
 }
@@ -533,9 +574,7 @@ function drawTrail() {
   for (const t of S.trail) {
     const a = 1 - t.life / 1.6; ctx.save(); ctx.globalAlpha = a * 0.55;
     ctx.translate(X(t.x), Y(t.y)); ctx.scale(1, 0.28);
-    const r = (34 + t.life * 70) * t.s * k * t.w, g = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r);
-    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.75, 'rgba(255,235,225,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, 6.28); ctx.fill(); ctx.restore();
+    const r = (34 + t.life * 70) * t.s * k * t.w; ctx.drawImage(trailSpr(), -r, -r, r * 2, r * 2); ctx.restore();
   }
 }
 function drawDreidel(d) {
@@ -545,8 +584,7 @@ function drawDreidel(d) {
   for (let r = 0; r < 3; r++) { const rr = w * (0.36 + r * 0.16 + ((S.time * 0.8 + d.ph) % 1) * 0.12);
     ctx.strokeStyle = `rgba(255,215,225,${0.32 - r * 0.09})`; ctx.lineWidth = 2 * s * k + 0.5;
     ctx.beginPath(); ctx.arc(0, 0, rr, t * 0.3 + r, t * 0.3 + r + 4.2); ctx.stroke(); }
-  const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, w * 0.45); rg.addColorStop(0, 'rgba(50,0,8,.5)'); rg.addColorStop(1, 'rgba(50,0,8,0)');
-  ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, w * 0.45, 0, 6.28); ctx.fill(); ctx.restore();
+  ctx.drawImage(dreidelShadowSpr(), -w * 0.45, -w * 0.45, w * 0.9, w * 0.9); ctx.restore();
   const face = Math.cos(t), wob = Math.sin(S.time * 2.3 + d.ph) * 0.14;
   ctx.save(); ctx.translate(x, y + 4 * s * k); ctx.rotate(wob);
   ctx.scale((face < 0 ? -1 : 1) * (0.72 + 0.28 * Math.abs(face)), 1);   // spinning on its tip
@@ -566,9 +604,7 @@ function drawDonut(d) {
   const s = depth(d.y), bob = Math.sin(S.time * 1.6 + d.ph) * 5 * s, w = d.size * s * k, h = w * d.img.height / d.img.width;
   const x = X(d.x), y = Y(d.y) + bob * k;
   ctx.save(); ctx.translate(x, Y(d.y)); ctx.scale(1, 0.26);
-  const rg = ctx.createRadialGradient(0, 0, w * 0.3, 0, 0, w * 0.68);
-  rg.addColorStop(0, 'rgba(70,0,8,.55)'); rg.addColorStop(0.7, 'rgba(90,0,10,.25)'); rg.addColorStop(0.86, 'rgba(255,210,220,.28)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, w * 0.7, 0, 6.28); ctx.fill(); ctx.restore();
+  ctx.drawImage(donutShadowSpr(), -w * 0.7, -w * 0.7, w * 1.4, w * 1.4); ctx.restore();
   ctx.save(); ctx.translate(x, y - h * 0.3); ctx.rotate(d.rot + Math.sin(S.time * 1.1 + d.ph) * 0.05);
   ctx.drawImage(d.img, -w / 2, -h * 0.62, w, h); ctx.restore();
 }
@@ -701,7 +737,7 @@ setTimeout(() => document.getElementById('hint').classList.add('fade'), 14000);
   resize(); initBokeh();
   await loadAll();
   buildRoster(); spawnDonuts();
-  KV.forEach(kv => { kv.v.play().then(() => kv.v.pause()).catch(() => {}); });   // warm up decoders
+  ensureKid(0); ensureKid(1);   // only the first kids load up front
   requestAnimationFrame(frame);
   // opening film: drone flies down into the park, giant title
   if (!DEBUG) { S.phase = 'film'; playFilm('assets/v/intro.mp4', () => { S.phase = 'intro'; }, 'HAPPY HANUCA'); }
