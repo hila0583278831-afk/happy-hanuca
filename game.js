@@ -149,8 +149,8 @@ function spawnDonuts() {   // 10 sufganiyot scattered over the lake (points) + a
   const mul = 1 + S.kid * 0.1; S.donuts = []; S.dreidels = [];
   scatter(DONUTS_PER_RUN, 230, []).forEach((p, i) => S.donuts.push({ x: p.x, y: p.y, vx: (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 10),
     img: DONUTS[i % 2], size: 128 + Math.random() * 36, ph: Math.random() * 6.28, rot: (Math.random() - 0.5) * 0.25 }));
-  const nd = 14 + S.kid;      // 14 dreidels on night 1, up to 21 on night 8
-  scatter(nd, 125, S.donuts).forEach(p => S.dreidels.push({ x: p.x, y: p.y, vx: (Math.random() < 0.5 ? -1 : 1) * (26 + Math.random() * 40) * mul,
+  const nd = 7 + Math.floor(S.kid / 2);   // 7 dreidels on night 1, up to 10 on night 8
+  scatter(nd, 170, S.donuts).forEach(p => S.dreidels.push({ x: p.x, y: p.y, vx: (Math.random() < 0.5 ? -1 : 1) * (26 + Math.random() * 40) * mul,
     size: 100 + Math.random() * 26, ph: Math.random() * 6.28, spin: 7 + Math.random() * 4 }));
 }
 function initBokeh() {
