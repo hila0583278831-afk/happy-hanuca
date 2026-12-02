@@ -480,20 +480,35 @@ function finaleFilm() {
   playFilm('assets/v/finale.mp4', () => finale(), 'חג שמח!');
 }
 // generic full-bleed film with letterbox + giant kinetic caption
+const INTRO_SRC = 'assets/v/intro.mp4', INTRO_POSTER = 'assets/v/intro-poster.webp';
+const introBlob = DEBUG ? null : fetch(INTRO_SRC).then(r => r.ok ? r.blob() : Promise.reject(r.status)).catch(() => null);
 function resumeCine() { if (!document.hidden && cine.classList.contains('on') && cine.paused && !cine.ended) cine.play().catch(() => {}); }   // a film paused by a background tab continues on return
 document.addEventListener('visibilitychange', resumeCine);
 function stopCine() {
   cine.oncanplay = cine.onended = cine.onerror = cine.onclick = cine.ontimeupdate = cine.onwaiting = cine.onplaying = null;
   clearTimeout(cine._stall); cine.classList.remove('on'); hero.classList.remove('loading-film');
-  cine.pause(); cine.removeAttribute('src'); cine.load();
+  cine.pause(); cine.removeAttribute('src'); cine.removeAttribute('poster'); cine.load();
+  if (cine._blobUrl) { URL.revokeObjectURL(cine._blobUrl); cine._blobUrl = null; }
 }
-function playFilm(src, done, caption) {
+function playFilm(src, done, caption, must) {
   hero.classList.add('cinema', 'filming');
   const cap = document.getElementById('bigcap');
-  if (caption) { cap.textContent = caption; cap.classList.remove('show'); void cap.offsetWidth; cap.classList.add('show'); }
+  const showCap = () => { if (caption) { cap.textContent = caption; cap.classList.remove('show'); void cap.offsetWidth; cap.classList.add('show'); } };
+  if (!must) showCap();
   let finished = false;
   const end = () => { if (finished) return; finished = true; hero.classList.remove('cinema', 'filming'); cap.classList.remove('show'); cine.classList.remove('on'); setTimeout(stopCine, 450); done(); };
   hero.classList.add('loading-film');
+  if (must) {   // first frame + spinner now, play once the whole film is here
+    cine.poster = INTRO_POSTER; cine.classList.add('on');
+    cine.onended = end; cine.onclick = end; cine.onerror = end;
+    (src === INTRO_SRC && introBlob ? introBlob : Promise.resolve(null)).then(blob => {
+      if (finished) return;
+      if (blob) { cine._blobUrl = URL.createObjectURL(blob); cine.src = cine._blobUrl; } else cine.src = src;   // fallback: stream it
+      cine.oncanplay = () => { cine.oncanplay = null; hero.classList.remove('loading-film'); showCap(); cine.play().catch(() => { cine.muted = true; cine.play().catch(end); }); };
+      cine.load();
+    });
+    return;
+  }
   cine.src = src; cine.oncanplay = () => { cine.oncanplay = null; hero.classList.remove('loading-film'); cine.classList.add('on'); cine.play().catch(end); };
   cine.onended = end; cine.onerror = end; cine.ontimeupdate = null; cine.onclick = end;
   // mid-film buffering: give it 4s to recover, then skip instead of freezing
@@ -759,12 +774,13 @@ setTimeout(() => document.getElementById('hint').classList.add('fade'), 14000);
 
 (async () => {
   resize(); initBokeh();
+  // opening film starts right away (it was already downloading), the images load behind it
+  if (!DEBUG) { S.phase = 'film'; playFilm(INTRO_SRC, () => { S.phase = 'intro'; }, 'HAPPY HANUCA', true); }
   await loadAll();
   buildRoster(); spawnDonuts();
   ensureKid(0); ensureKid(1);   // only the first kids load up front
   requestAnimationFrame(frame);
   // opening film: drone flies down into the park, giant title
-  if (!DEBUG) { S.phase = 'film'; playFilm('assets/v/intro.mp4', () => { S.phase = 'intro'; }, 'HAPPY HANUCA'); }
   if (DEBUG) window.__dbg = { S, land, startGame, closeCine, KV, step: n => { for (let i = 0; i < n; i++) update(1 / 60); render(); } };
   if (DEBUG && /autostart/.test(location.search)) startGame();
 })();
