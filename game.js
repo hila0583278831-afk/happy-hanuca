@@ -480,7 +480,7 @@ function finaleFilm() {
   playFilm('assets/v/finale.mp4', () => finale(), 'חג שמח!');
 }
 // generic full-bleed film with letterbox + giant kinetic caption
-const INTRO_SRC = 'assets/v/intro.mp4', INTRO_POSTER = 'assets/v/intro-poster.webp';
+const INTRO_SRC = 'assets/v/intro.mp4';
 const introBlob = DEBUG ? null : fetch(INTRO_SRC).then(r => r.ok ? r.blob() : Promise.reject(r.status)).catch(() => null);
 function resumeCine() { if (!document.hidden && cine.classList.contains('on') && cine.paused && !cine.ended) cine.play().catch(() => {}); }   // a film paused by a background tab continues on return
 document.addEventListener('visibilitychange', resumeCine);
@@ -498,13 +498,12 @@ function playFilm(src, done, caption, must) {
   let finished = false;
   const end = () => { if (finished) return; finished = true; hero.classList.remove('cinema', 'filming'); cap.classList.remove('show'); cine.classList.remove('on'); setTimeout(stopCine, 450); done(); };
   hero.classList.add('loading-film');
-  if (must) {   // first frame + spinner now, play once the whole film is here
-    cine.poster = INTRO_POSTER; cine.classList.add('on');
+  if (must) {   // dark screen until the whole film is here, then it plays from the first frame
     cine.onended = end; cine.onclick = end; cine.onerror = end;
     (src === INTRO_SRC && introBlob ? introBlob : Promise.resolve(null)).then(blob => {
       if (finished) return;
       if (blob) { cine._blobUrl = URL.createObjectURL(blob); cine.src = cine._blobUrl; } else cine.src = src;   // fallback: stream it
-      cine.oncanplay = () => { cine.oncanplay = null; hero.classList.remove('loading-film'); showCap(); cine.play().catch(() => { cine.muted = true; cine.play().catch(end); }); };
+      cine.oncanplay = () => { cine.oncanplay = null; hero.classList.remove('loading-film'); cine.classList.add('on'); showCap(); cine.play().catch(() => { cine.muted = true; cine.play().catch(end); }); };
       cine.load();
     });
     return;
